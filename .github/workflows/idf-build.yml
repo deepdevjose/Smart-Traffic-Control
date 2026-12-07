@@ -19,6 +19,14 @@ jobs:
             -o /tmp/button_debouncer_test
           /tmp/button_debouncer_test
 
+      - name: Test ultrasonic filtering
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Icomponents/ultrasonic/include \
+            components/ultrasonic/ultrasonic_filter.cpp test/ultrasonic_filter_test.cpp \
+            -o /tmp/ultrasonic_filter_test
+          /tmp/ultrasonic_filter_test
+
       - name: Build ESP32-S3 firmware
         uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
         with:

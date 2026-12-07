@@ -99,7 +99,7 @@ The project built successfully with ESP-IDF v6.1.1 and the ESP32-S3 target. The 
 
 Implement one component per device, with all pin references imported from `hardware_config`. Before activating hardware, confirm button active levels, buzzer module supply/drive limits, TFT controller identity, and display backlight wiring. Test sensor raw readings and timeout behavior, button edge/debounce behavior, and safe LED/buzzer defaults independently.
 
-**In progress:** the buttons component provides a caller-configured GPIO input and non-blocking debounce logic, with host tests for bounce, press/release, held-at-startup, and invalid timing. It is built but not used by the foundation application. Button polarity, pull choice, debounce interval, sampling period, and physical press/release behavior remain unverified; no button pins are initialized by the application. The other peripheral drivers and their hardware tests remain outstanding.
+**In progress:** the buttons component provides a caller-configured GPIO input and non-blocking debounce logic, with host tests for bounce, press/release, held-at-startup, and invalid timing. The ultrasonic component implements host-tested pulse conversion, three-sample median filtering, hysteresis, cooldown, and explicit unknown state on invalid input or timeout; it has no trigger or echo acquisition yet. Both components build but are not used by the foundation application. Button polarity, pull choice, debounce interval, sampling period, and physical press/release behavior remain unverified; no button pins are initialized by the application. Ultrasonic parameters require calibration. The rest of the peripheral drivers and their hardware tests remain outstanding.
 
 ### Phase 3 — Traffic controller
 

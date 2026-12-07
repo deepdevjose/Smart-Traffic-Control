@@ -6,7 +6,7 @@ ESP-IDF firmware for the IOT214TC Coursework 2 traffic-control project. The proj
 
 - Phase 0: host environment inventory and official UVC-driver review completed. A CH340 serial bridge is present; target identity, board-side USB power, and physical camera compatibility remain unverified.
 - Phase 1: minimal ESP-IDF foundation builds successfully. No flash or hardware test has been performed.
-- Phase 2: a configurable button input and host-tested debounce logic are present but not activated or tested on hardware. Other peripherals are not implemented.
+- Phase 2: a configurable button input, debounce logic, and ultrasonic measurement filtering are present and host-tested, but not activated or tested on hardware. The ultrasonic trigger/echo acquisition and other peripherals are not implemented.
 - Later phases: controller, camera, networking, integration, and experimental validation are not implemented yet.
 
 The pinned GitHub Actions workflow builds the ESP32-S3 target with the same ESP-IDF release.
@@ -51,6 +51,15 @@ c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
   -Icomponents/buttons/include components/buttons/button_debouncer.cpp \
   test/button_debouncer_test.cpp -o /tmp/button_debouncer_test
 /tmp/button_debouncer_test
+```
+
+Ultrasonic filtering is independent of GPIO acquisition. It converts echo pulse width using a configured sound speed, rejects out-of-range readings, and applies a three-sample median, presence hysteresis, and event cooldown. Timeouts and invalid readings reset the filter and report presence as unknown; a reading inside the hysteresis band also remains unknown until presence is established. This estimates presence at one sensor location, not verified vehicle counts. Thresholds, sound speed, and cooldown require calibration and are not configured in the foundation application.
+
+```sh
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -Icomponents/ultrasonic/include components/ultrasonic/ultrasonic_filter.cpp \
+  test/ultrasonic_filter_test.cpp -o /tmp/ultrasonic_filter_test
+/tmp/ultrasonic_filter_test
 ```
 
 ## Camera
