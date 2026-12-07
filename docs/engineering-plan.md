@@ -14,8 +14,8 @@ The project is being implemented in the user's requested phases. The repository 
 | ESP-IDF shell | Initially not exported (`IDF_PATH` unset and `idf.py` absent from `PATH`) |
 | Tool bootstrap | The existing user-local Python environment was incomplete. The IDF installer selected Python 3.15 by default; the ESP-IDF v6.1.1 environment was completed with Python 3.12.16. Exporting `IDF_PYTHON_ENV_PATH=$HOME/.espressif/python_env/idf6.1_py3.12_env` before sourcing `export.sh` successfully activates IDF. No system packages were installed. |
 | Toolchain | Xtensa ESP32-S3 compiler is available after sourcing the IDF environment; `idf.py --version` reports v6.1.1. |
-| Serial | No `/dev/ttyUSB*` or `/dev/ttyACM*` device was present during inspection |
-| USB | The host listed an HP 5MP camera (`30c9:00c0`), not the reported `349c:3307` camera. No ESP32-S3 board was enumerated. The host-side list cannot establish what is connected to the ESP32's USB-OTG port. |
+| Serial | On 2026-12-07 at the first inspection no serial device was present. At the later inspection a CH340 (`1a86:7523`, bus 003 device 006) was mapped to `/dev/ttyUSB0` and `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`; no process was reported using the port. The bridge has no USB serial number and does not establish chip identity. |
+| USB | At the later inspection the host listed the CH340 and an HP 5MP camera (`30c9:00c0`), but not the reported UVC camera (`349c:3307`). The user reports that the camera is connected to the ESP32-S3's OTG port. The host-side USB tree cannot establish camera enumeration on the ESP32. |
 | Installed skills | `esp32-development` and `embedded-rtos-design` were loaded and applied. The requested `idf-ci` skill is unavailable in the installed skill catalog. |
 
 ### ESP-IDF version selection
@@ -33,7 +33,7 @@ The driver is Espressif's `espressif/usb_host_uvc` **v2.6.0**, not `esp_camera`.
 | Bulk transfer | The UVC component advertises bulk and isochronous transfer streaming. Camera-specific bulk operation remains a hardware test. |
 | VID/PID | `uvc_host_stream_config_t.usb` accepts explicit VID/PID values (or wildcard zero values). The integration will use the reported `0x349c:0x3307`; the device has not been observed on the target. |
 | MJPEG | Public stream formats include MJPEG; the component supports format negotiation. |
-| UVC 1.0 | **Unverified.** The inspected release documentation says UVC-compliant but does not state that this camera's UVC 1.0 descriptors/controls are supported. Parse its descriptors and start a real stream before claiming compatibility. |
+| UVC 1.0 | **Source-level support, camera unverified.** The v2.6.0 descriptor parser reads `bcdUVC` from the VideoControl header, and the control implementation uses a 26-byte probe/commit request for versions below 1.1. This is not proof that this camera's descriptors, controls, or stream work. Capture its target-side descriptors and real frames before claiming compatibility. |
 | PSRAM | The component supports frame buffers allocated through the heap-capability allocator and advertises PSRAM frame buffers. Keep transfer buffers and frame buffers distinct; verify their required heap capabilities and DMA placement against the chosen component configuration. |
 | Disconnect/reconnect | The component exposes a device-disconnected event. Its example keeps USB event handling active and retries opening a stream. The integrated camera service must own recovery and be tested with physical disconnect/reconnect. |
 | Requested 640×480@15 | This is the initial request from the supplied camera-mode evidence, not a result on this ESP32-S3. Verify that the exact mode appears in descriptors and maintain 480×320 only as a fallback if the camera advertises it. Measure, do not claim, actual FPS. |
@@ -44,12 +44,28 @@ Espressif references:
 - [v2.6.0 component manifest](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/idf_component.yml)
 - [v2.6.0 public UVC header](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/include/usb/uvc_host.h)
 - [v2.6.0 basic UVC streaming example](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/examples/basic_uvc_stream/main/basic_uvc_stream.c)
+- [v2.6.0 UVC control implementation](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/uvc_control.c)
+- [v2.6.0 UVC descriptor parsing](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/uvc_descriptor_parsing.c)
+- [Espressif USB hub dual-camera example](https://github.com/espressif/esp-iot-solution/tree/master/examples/usb/host/usb_hub_dual_camera)
 - [Current ESP USB Host documentation](https://docs.espressif.com/projects/esp-usb/en/latest/esp32s3/usb_host.html)
 - [ESP-IDF USB Host documentation](https://docs.espressif.com/projects/esp-idf/en/v6.0/esp32s3/api-reference/peripherals/usb_host.html)
 
 ### USB and physical validation boundary
 
-The ESP32-S3 USB-OTG connection is on GPIO19/20 and remains reserved. The ESP32-S3's internal USB-OTG and USB-Serial/JTAG controllers share a PHY; keep programming/debugging on the board's separate USB-UART bridge while testing host mode, and do not assume built-in USB-Serial/JTAG can operate simultaneously. The board and attached camera were not available for inspection, so the exact connector, external power arrangement, and target-side enumeration still need to be recorded at the bench.
+The ESP32-S3 USB-OTG connection is on GPIO19/20 and remains reserved. The ESP32-S3's internal USB-OTG and USB-Serial/JTAG controllers share a PHY; keep programming/debugging on the board's separate USB-UART bridge while testing host mode, and do not assume built-in USB-Serial/JTAG can operate simultaneously. The user reports a camera connected through ESP32-S3 OTG; the host sees a CH340 serial bridge, but neither proves the exact board, camera power path, or target-side enumeration. The adapter, supply arrangement, common ground, VBUS voltage and current capability, and backfeed protection must be checked at the bench. Do not change the wiring or USB power arrangement without approval.
+
+### Camera bench acceptance and safe recovery
+
+The following checks remain **not run**. USB discovery on the computer sees the serial bridge, not devices downstream of the ESP32's USB host. The bridge's USB bulk endpoints are serial-converter endpoints, not evidence of camera bulk streaming.
+
+1. Confirm that the mapped serial port belongs to the intended ESP32-S3, establish exclusive bench ownership, and record the module marking, current running image, BOOT/RESET access, flash layout, and a known-good restoration path. Serial open, bootloader probing, and monitoring can reset a board; do not assume they are non-invasive. Do not erase flash or alter eFuses.
+2. Record the existing OTG adapter, camera VBUS source, ESP32 supply source, common ground, VBUS at the camera, supply current capability, and backfeed/overcurrent protection. Confirm electrical safety before exercising USB host; no wiring changes are authorized by this checklist.
+3. If the running firmware already exposes target-side USB descriptors, capture its logs without resetting it where possible. Otherwise, obtain authorization before replacing the running application with a diagnostic image and use only that image's generated flash arguments. Record the source revision, image identity, exact IDF/component versions and resolved configuration.
+4. On the ESP32, capture the device and configuration descriptors: VID/PID, speed, VideoControl `bcdUVC`, VideoStreaming interfaces, endpoint transfer type and maximum packet size, MJPEG frame sizes, and frame intervals. Compare them to the reported `349c:3307`, UVC 1.00, Full Speed, bulk, 640×480 at 15 FPS, and fallback 480×320. A mismatch is an observed finding, not a reason to silently substitute a mode.
+5. Negotiate the target MJPEG mode using the UVC host driver and capture actual complete frames. Check JPEG start/end markers and decode captured frames independently on a host; report the number of frames, measurement interval and measured FPS. A successful descriptor parse or stream-open call alone is not a frame pass. Record transfer errors, dropped frames, heap and PSRAM usage.
+6. Only with safe, authorized physical handling, disconnect and reconnect the camera and verify that the host reports removal, frees or returns outstanding frame buffers, re-enumerates the same device, and obtains new decodable frames. Restore the known-good image and record the final hardware and firmware state if the diagnostic was temporary.
+
+The [basic UVC example](https://github.com/espressif/esp-usb/blob/516d55da0b051843f50eb36cbc7b9c9dda453a53/host/class/uvc/usb_host_uvc/examples/basic_uvc_stream/main/basic_uvc_stream.c) illustrates the host event task, UVC stream callbacks and explicit frame return; it does not by itself establish the above acceptance results. The hub example is useful architectural prior art, not proof of this single-camera setup or a ready-to-flash project image.
 
 ## Implementation sequence and acceptance gates
 
@@ -126,5 +142,5 @@ The camera, HTTP transmission, display refresh, and logging must not execute in 
 - One ultrasonic sensor provides one physical presence measurement, not independent lane counts or verified vehicle counting.
 - One physical three-LED module can represent only one physical signal; the other direction is logical/display-only.
 - Button electrical polarity, TFT controller IC, backlight control, and buzzer electrical limits are not confirmed.
-- The target board and reported camera were not available on the inspected host; physical connection and camera interoperability remain unverified.
+- A CH340 bridge is visible and the user reports the target-side camera connection, but board identity, USB power path, camera descriptors and interoperability remain unverified.
 - No empirical traffic-performance or camera-FPS results exist yet.

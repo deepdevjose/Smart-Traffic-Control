@@ -4,7 +4,7 @@ ESP-IDF firmware for the IOT214TC Coursework 2 traffic-control project. The proj
 
 ## Project status
 
-- Phase 0: host environment inventory and official UVC-driver review completed. Physical camera compatibility and the board-side USB arrangement remain unverified because the ESP32-S3 is not attached to this host.
+- Phase 0: host environment inventory and official UVC-driver review completed. A CH340 serial bridge is present; target identity, board-side USB power, and physical camera compatibility remain unverified.
 - Phase 1: minimal ESP-IDF foundation builds successfully. No flash or hardware test has been performed.
 - Later phases: peripherals, controller, camera, networking, integration, and experimental validation are not implemented yet.
 
@@ -43,7 +43,7 @@ The traffic-light module provides only one physical three-LED signal; the second
 
 ## Camera
 
-The camera is USB UVC, not an `esp_camera` device. The reviewed Espressif `usb_host_uvc` v2.6.0 component supports MJPEG, bulk transfers, format negotiation, frame buffers in PSRAM, and exact VID/PID matching. The configured initial mode will be 640×480 MJPEG at 15 FPS, subject to camera descriptor negotiation and real-hardware testing. UVC 1.0 behavior for the reported camera has not been verified.
+The camera is USB UVC, not an `esp_camera` device. The reviewed Espressif `usb_host_uvc` v2.6.0 component supports MJPEG, bulk transfers, format negotiation, frame buffers in PSRAM, and exact VID/PID matching. Its source selects the 26-byte video streaming control size for UVC versions below 1.1. The planned initial mode is 640×480 MJPEG at 15 FPS, subject to camera descriptor negotiation and real-hardware testing. UVC 1.0 behavior for the reported camera has not been verified.
 
 ## Safety and evidence
 
