@@ -6,7 +6,8 @@ ESP-IDF firmware for the IOT214TC Coursework 2 traffic-control project. The proj
 
 - Phase 0: host environment inventory and official UVC-driver review completed. A CH340 serial bridge is present; target identity, board-side USB power, and physical camera compatibility remain unverified.
 - Phase 1: minimal ESP-IDF foundation builds successfully. No flash or hardware test has been performed.
-- Later phases: peripherals, controller, camera, networking, integration, and experimental validation are not implemented yet.
+- Phase 2: a configurable button input and host-tested debounce logic are present but not activated or tested on hardware. Other peripherals are not implemented.
+- Later phases: controller, camera, networking, integration, and experimental validation are not implemented yet.
 
 The pinned GitHub Actions workflow builds the ESP32-S3 target with the same ESP-IDF release.
 
@@ -31,7 +32,7 @@ idf.py set-target esp32s3
 idf.py build
 ```
 
-The explicit Python environment path is needed on the inspected Fedora host because its default `python3` is 3.15 while the installed ESP-IDF environment was provisioned with Python 3.12. On another host, set it to that host's matching ESP-IDF Python environment.
+The explicit Python environment path is needed on the inspected Fedora host because its default `python3` is 3.15 while the installed ESP-IDF environment was provisioned with Python 3.12. Its interpreter link currently points to a session-local shim, which may disappear when the session is cleaned up; if that happens, repair or recreate the user-local ESP-IDF Python environment before building. On another host, set the path to that host's matching ESP-IDF Python environment.
 
 `set-target` configures the local ignored `sdkconfig`; `sdkconfig.defaults` and `partitions.csv` provide the tracked project defaults. Do not flash a board until its USB/UART port, target identity, and recovery path are confirmed.
 
@@ -40,6 +41,17 @@ The explicit Python environment path is needed on the inspected Fedora host beca
 GPIO assignments are centralized in [hardware_config.hpp](components/hardware_config/include/hardware_config.hpp). They follow the supplied left-header wiring and must not be changed without approval and a corresponding wiring change. GPIO14, GPIO19/20, GPIO33–37, and GPIO43/44 are reserved as documented in that header.
 
 The traffic-light module provides only one physical three-LED signal; the second approach is logical until additional hardware is authorized. The single HC-SR04 measures one physical location and cannot verify separate lane counts. Buttons 2 and 3 provide simulated approach demand. TFT controller identity, button polarity, and buzzer electrical limits must be confirmed before their drivers are finalized.
+
+The button component requires the caller to select the confirmed active level, pull configuration, and nonzero debounce interval for each fixed input. It emits debounced press and release events, including a press held at startup, and uses no delays. A future acquisition task must sample regularly and consume every event; detection latency depends on its sampling interval. The foundation application does not configure or sample the pins.
+
+The host-only debounce tests can be run without a board:
+
+```sh
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -Icomponents/buttons/include components/buttons/button_debouncer.cpp \
+  test/button_debouncer_test.cpp -o /tmp/button_debouncer_test
+/tmp/button_debouncer_test
+```
 
 ## Camera
 

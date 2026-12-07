@@ -12,7 +12,7 @@ The project is being implemented in the user's requested phases. The repository 
 | Python | Python 3.15.2 is the default; Python 3.12.16 is also installed |
 | ESP-IDF source | `~/.espressif/v6.1.1/esp-idf`, exact tag `v6.1.1` |
 | ESP-IDF shell | Initially not exported (`IDF_PATH` unset and `idf.py` absent from `PATH`) |
-| Tool bootstrap | The existing user-local Python environment was incomplete. The IDF installer selected Python 3.15 by default; the ESP-IDF v6.1.1 environment was completed with Python 3.12.16. Exporting `IDF_PYTHON_ENV_PATH=$HOME/.espressif/python_env/idf6.1_py3.12_env` before sourcing `export.sh` successfully activates IDF. No system packages were installed. |
+| Tool bootstrap | The existing user-local Python environment was incomplete. The IDF installer selected Python 3.15 by default; the ESP-IDF v6.1.1 environment was completed with Python 3.12.16. Exporting `IDF_PYTHON_ENV_PATH=$HOME/.espressif/python_env/idf6.1_py3.12_env` before sourcing `export.sh` activates IDF while its session-local Python shim exists. The missing shim was restored for the Phase 2 build; the environment will need repair or recreation if session cleanup removes it again. No system packages were installed. |
 | Toolchain | Xtensa ESP32-S3 compiler is available after sourcing the IDF environment; `idf.py --version` reports v6.1.1. |
 | Serial | On 2026-12-07 at the first inspection no serial device was present. At the later inspection a CH340 (`1a86:7523`, bus 003 device 006) was mapped to `/dev/ttyUSB0` and `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`; no process was reported using the port. The bridge has no USB serial number and does not establish chip identity. |
 | USB | At the later inspection the host listed the CH340 and an HP 5MP camera (`30c9:00c0`), but not the reported UVC camera (`349c:3307`). The user reports that the camera is connected to the ESP32-S3's OTG port. The host-side USB tree cannot establish camera enumeration on the ESP32. |
@@ -98,6 +98,8 @@ The project built successfully with ESP-IDF v6.1.1 and the ESP32-S3 target. The 
 ### Phase 2 — Peripheral drivers
 
 Implement one component per device, with all pin references imported from `hardware_config`. Before activating hardware, confirm button active levels, buzzer module supply/drive limits, TFT controller identity, and display backlight wiring. Test sensor raw readings and timeout behavior, button edge/debounce behavior, and safe LED/buzzer defaults independently.
+
+**In progress:** the buttons component provides a caller-configured GPIO input and non-blocking debounce logic, with host tests for bounce, press/release, held-at-startup, and invalid timing. It is built but not used by the foundation application. Button polarity, pull choice, debounce interval, sampling period, and physical press/release behavior remain unverified; no button pins are initialized by the application. The other peripheral drivers and their hardware tests remain outstanding.
 
 ### Phase 3 — Traffic controller
 
