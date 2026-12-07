@@ -15,6 +15,7 @@ struct Command {
     std::uint32_t arg2{};
     std::uint32_t arg3{};
     bool stop{};
+    std::uint32_t generation{};
 };
 
 enum class Action : std::uint8_t { empty, invalid, help, status, confirm, test };

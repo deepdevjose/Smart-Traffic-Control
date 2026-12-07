@@ -41,6 +41,39 @@ jobs:
             -o /tmp/diagnostic_protocol_test
           /tmp/diagnostic_protocol_test
 
+      - name: Test diagnostic result ordering
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Idiagnostics/main test/diagnostic_test_state_test.cpp -o /tmp/diagnostic_test_state_test
+          /tmp/diagnostic_test_state_test
+
+      - name: Simulate diagnostic output safety
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+            diagnostics/main/outputs.cpp test/diagnostic_outputs_test.cpp -o /tmp/diagnostic_outputs_disabled_test
+          /tmp/diagnostic_outputs_disabled_test
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -DCONFIG_DIAG_LEDS_VERIFIED=1 -DCONFIG_DIAG_BUZZER_VERIFIED=1 \
+            -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+            diagnostics/main/outputs.cpp test/diagnostic_outputs_test.cpp -o /tmp/diagnostic_outputs_enabled_test
+          /tmp/diagnostic_outputs_enabled_test
+
+      - name: Simulate diagnostic ultrasonic acquisition
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+            -Icomponents/ultrasonic/include diagnostics/main/ultrasonic_test.cpp \
+            components/ultrasonic/ultrasonic_filter.cpp test/diagnostic_ultrasonic_test.cpp \
+            -o /tmp/diagnostic_ultrasonic_disabled_test
+          /tmp/diagnostic_ultrasonic_disabled_test
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic -DCONFIG_DIAG_ULTRASONIC_VERIFIED=1 \
+            -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+            -Icomponents/ultrasonic/include diagnostics/main/ultrasonic_test.cpp \
+            components/ultrasonic/ultrasonic_filter.cpp test/diagnostic_ultrasonic_test.cpp \
+            -o /tmp/diagnostic_ultrasonic_enabled_test
+          /tmp/diagnostic_ultrasonic_enabled_test
+
       - name: Build ESP32-S3 firmware
         uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
         with:

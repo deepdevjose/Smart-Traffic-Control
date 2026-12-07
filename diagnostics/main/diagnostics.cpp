@@ -1,4 +1,5 @@
 #include "diagnostic.hpp"
+#include "test_state.hpp"
 
 #include <array>
 #include <cstdarg>
@@ -19,8 +20,7 @@ constexpr std::size_t kDeviceCount = static_cast<std::size_t>(Device::count);
 Context context;
 TaskHandle_t console_handle;
 
-void command(Context& ctx, char* line, std::array<bool, kDeviceCount>& attempted,
-             std::array<const char*, kDeviceCount>& statuses)
+void command(Context& ctx, char* line, std::array<TestState, kDeviceCount>& states)
 {
     const Parsed parsed = parse_command(line);
     if (parsed.action == Action::empty) {
@@ -40,7 +40,7 @@ void command(Context& ctx, char* line, std::array<bool, kDeviceCount>& attempted
     if (parsed.action == Action::status) {
         for (std::size_t i = 0; i < kDeviceCount; ++i) {
             report(ctx, static_cast<Device>(i), Status::not_tested, false, false,
-                   "%s: %s", device_name(static_cast<Device>(i)), statuses[i]);
+                   "%s: %s", device_name(static_cast<Device>(i)), states[i].label());
         }
         report(ctx, Device::display, Status::not_tested, false, false,
                "heap_free=%u psram_free=%u psram_total=%u",
@@ -56,17 +56,16 @@ void command(Context& ctx, char* line, std::array<bool, kDeviceCount>& attempted
     const Device device = parsed.command.device;
     if (parsed.action == Action::confirm) {
         const auto index = static_cast<std::size_t>(device);
-        if (!attempted[index]) {
+        if (!states[index].confirm(parsed.pass)) {
             report(ctx, device, Status::not_tested, false, false, "Confirmation rejected");
         } else {
-            statuses[index] = parsed.pass ? "PASS (operator)" : "FAIL (operator)";
             report(ctx, device, Status::not_tested, false, false,
-                   "%s: %s", device_name(device), statuses[index]);
+                   "%s: %s", device_name(device), states[index].label());
         }
         return;
     }
 
-    const Command& cmd = parsed.command;
+    Command cmd = parsed.command;
     QueueHandle_t queue = nullptr;
     if (device <= Device::green) queue = ctx.leds;
     else if (device >= Device::button_emergency && device <= Device::button_ew) queue = ctx.buttons;
@@ -79,21 +78,21 @@ void command(Context& ctx, char* line, std::array<bool, kDeviceCount>& attempted
                (queue == ctx.ultrasonic && !ctx.ultrasonic_ready) ||
                (queue == ctx.buzzer && !ctx.buzzer_ready)) {
         report(ctx, cmd.device, Status::fail, true, false, "FAIL: diagnostic service unavailable");
-    } else if (xQueueSend(queue, &cmd, 0) != pdTRUE) {
-        report(ctx, cmd.device, Status::fail, true, false, "Command queue full");
     } else {
         const auto index = static_cast<std::size_t>(cmd.device);
-        attempted[index] = false;
-        statuses[index] = "NOT TESTED";
+        if (!states[index].begin(cmd.generation)) {
+            report(ctx, cmd.device, Status::fail, true, false, "FAIL: diagnostic generation limit reached");
+        } else if (xQueueSend(queue, &cmd, 0) != pdTRUE) {
+            states[index].update(cmd.generation, true, true, false);
+            report_test(ctx, cmd.device, Status::fail, true, false, cmd.generation, "Command queue full");
+        }
     }
 }
 
 void console_task(void* argument)
 {
     auto& ctx = *static_cast<Context*>(argument);
-    std::array<const char*, kDeviceCount> statuses;
-    statuses.fill("NOT TESTED");
-    std::array<bool, kDeviceCount> attempted{};
+    std::array<TestState, kDeviceCount> states{};
     char line[128] = {};
     std::size_t line_size = 0;
     bool line_overflow = false;
@@ -126,11 +125,8 @@ void console_task(void* argument)
         }
         if (sent == length && xQueueReceive(ctx.messages, &output, 0) == pdTRUE) {
             const auto index = static_cast<std::size_t>(output.device);
-            if (output.update_status) {
-                statuses[index] = output.status == Status::fail ? "FAIL" : "NOT TESTED";
-                attempted[index] = false;
-            }
-            if (output.attempted) attempted[index] = true;
+            states[index].update(output.generation, output.update_status,
+                                 output.status == Status::fail, output.attempted);
             length = std::strlen(output.text);
             if (length + 2 < sizeof(output.text)) {
                 output.text[length++] = '\r';
@@ -168,7 +164,7 @@ void console_task(void* argument)
                     report(ctx, Device::display, Status::not_tested, false, false, "Command too long");
                 } else if (line_size != 0) {
                     line[line_size] = '\0';
-                    command(ctx, line, attempted, statuses);
+                    command(ctx, line, states);
                 }
                 line_size = 0;
                 line_overflow = false;
@@ -184,24 +180,42 @@ void console_task(void* argument)
 
 }  // namespace
 
-void report(Context& ctx, Device device, Status status, bool update_status,
-            bool attempted, const char* format, ...)
+namespace {
+void report_v(Context& ctx, Device device, Status status, bool update_status, bool attempted,
+              std::uint32_t generation, const char* format, va_list args)
 {
-    Message message{device, status, update_status, attempted, {}};
-    va_list args;
-    va_start(args, format);
+    Message message{device, status, update_status, attempted, generation, {}};
     const int written = std::vsnprintf(message.text, sizeof(message.text) - 2, format, args);
-    va_end(args);
     if (written < 0 || static_cast<std::size_t>(written) >= sizeof(message.text) - 2) {
         std::snprintf(message.text, sizeof(message.text), "FAIL: diagnostic message formatting or truncation");
         message.device = Device::system;
         message.status = Status::fail;
         message.update_status = true;
         message.attempted = false;
+        message.generation = 0;
     }
     if (xQueueSend(ctx.messages, &message, 0) != pdTRUE && console_handle != nullptr) {
         xTaskNotify(console_handle, 1, eSetBits);
     }
+}
+}  // namespace
+
+void report(Context& ctx, Device device, Status status, bool update_status,
+            bool attempted, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report_v(ctx, device, status, update_status, attempted, 0, format, args);
+    va_end(args);
+}
+
+void report_test(Context& ctx, Device device, Status status, bool update_status, bool attempted,
+                 std::uint32_t generation, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    report_v(ctx, device, status, update_status, attempted, generation, format, args);
+    va_end(args);
 }
 
 }  // namespace diagnostic

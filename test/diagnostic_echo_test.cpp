@@ -1,6 +1,7 @@
 #include <cassert>
 
 #include "echo_pulse.hpp"
+#include "trigger_schedule.hpp"
 
 int main()
 {
@@ -20,4 +21,13 @@ int main()
     noisy.add(false, 5);
     noisy.add(true, 1000);
     assert(noisy.duration_us() == 0);
+
+    diagnostic::TriggerSchedule schedule;
+    assert(schedule.due(0));
+    schedule.triggered(1000);
+    assert(!schedule.due(10000));
+    assert(!schedule.due(100999));
+    assert(schedule.due(101000));
+    schedule.triggered(101000);
+    assert(!schedule.due(101001));
 }

@@ -50,7 +50,34 @@ c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
   -Idiagnostics/main diagnostics/main/protocol.cpp test/diagnostic_protocol_test.cpp \
   -o /tmp/diagnostic_protocol_test
 /tmp/diagnostic_protocol_test
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -Idiagnostics/main test/diagnostic_test_state_test.cpp -o /tmp/diagnostic_test_state_test
+/tmp/diagnostic_test_state_test
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+  diagnostics/main/outputs.cpp test/diagnostic_outputs_test.cpp -o /tmp/diagnostic_outputs_disabled_test
+/tmp/diagnostic_outputs_disabled_test
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -DCONFIG_DIAG_LEDS_VERIFIED=1 -DCONFIG_DIAG_BUZZER_VERIFIED=1 \
+  -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+  diagnostics/main/outputs.cpp test/diagnostic_outputs_test.cpp -o /tmp/diagnostic_outputs_enabled_test
+/tmp/diagnostic_outputs_enabled_test
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+  -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+  -Icomponents/ultrasonic/include diagnostics/main/ultrasonic_test.cpp \
+  components/ultrasonic/ultrasonic_filter.cpp test/diagnostic_ultrasonic_test.cpp \
+  -o /tmp/diagnostic_ultrasonic_disabled_test
+/tmp/diagnostic_ultrasonic_disabled_test
+c++ -std=c++17 -Wall -Wextra -Werror -pedantic -DCONFIG_DIAG_ULTRASONIC_VERIFIED=1 \
+  -Itest/diagnostic_fakes -Idiagnostics/main -Icomponents/hardware_config/include \
+  -Icomponents/ultrasonic/include diagnostics/main/ultrasonic_test.cpp \
+  components/ultrasonic/ultrasonic_filter.cpp test/diagnostic_ultrasonic_test.cpp \
+  -o /tmp/diagnostic_ultrasonic_enabled_test
+/tmp/diagnostic_ultrasonic_enabled_test
 ```
+
+The simulated GPIO and RMT tests exercise software behavior only; they do not
+validate actual electronics, timing, or sensor readings.
 
 The generated flash arguments are in `diagnostics/build/flash_args` and
 `diagnostics/build/flasher_args.json`. They are build artifacts, not
@@ -97,17 +124,21 @@ and `status` prints test states and heap/PSRAM. Commands are ASCII lines:
 | `confirm red pass` | Record an operator-observed result after a completed test; use `fail` for a failed observation. Other individual names are listed by `status`. |
 
 Outputs are switched off after their timed tests. Buttons are sampled at a
-10 ms task period. Button output includes raw
+10 ms task period. On a GPIO shutdown error the output task reports `FAIL` and
+retries; software cannot guarantee a safe physical state if the GPIO or task
+fails. Button output includes raw
 level, debounced state and press/release events; confirm each button individually
 after observing both edges. A valid ultrasonic sample permits operator
 confirmation only after comparison to a known reference. `PASS (operator)` is
 an observation entered by the operator, not proof by the firmware; `FAIL` and
 `NOT TESTED` are reported separately. An invalid measurement or timeout never
-establishes a successful sensor test.
+establishes a successful sensor test. Results from superseded commands cannot
+change the status of a later test.
 
 The HC-SR04 implementation uses a hardware RMT trigger and receiver, a 100 ms
 measurement cycle, a bounded 80 ms receive timeout, and the existing median
-filter. Initial conversion uses 340 m/s and a 20–4000 mm validity range from
+filter. Stopping or restarting the test does not bypass the interval between
+triggers. Initial conversion uses 340 m/s and a 20–4000 mm validity range from
 the [Elecfreaks HC-SR04 reference](https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf);
 these are nominal values, not calibration or proof of this module's behavior.
 Filter thresholds and cooldown are operator inputs. One sensor measures one

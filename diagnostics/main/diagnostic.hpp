@@ -47,6 +47,7 @@ struct Message {
     Status status;
     bool update_status;
     bool attempted;
+    std::uint32_t generation;
     char text[160];
 };
 
@@ -66,6 +67,9 @@ struct Context {
 void report(Context& context, Device device, Status status, bool update_status,
             bool attempted, const char* format, ...)
     __attribute__((format(printf, 6, 7)));
+void report_test(Context& context, Device device, Status status, bool update_status,
+                 bool attempted, std::uint32_t generation, const char* format, ...)
+    __attribute__((format(printf, 7, 8)));
 void led_task(void* argument);
 void button_task(void* argument);
 void ultrasonic_task(void* argument);

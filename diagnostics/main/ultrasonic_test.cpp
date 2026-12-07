@@ -1,5 +1,6 @@
 #include "diagnostic.hpp"
 #include "echo_pulse.hpp"
+#include "trigger_schedule.hpp"
 
 #include <optional>
 
@@ -21,6 +22,7 @@ using SensorStatus = smart_traffic::ultrasonic::Status;
 
 struct Receiver {
     QueueHandle_t events = nullptr;
+    QueueHandle_t tx_events = nullptr;
     TaskHandle_t task = nullptr;
     rmt_channel_handle_t rx = nullptr;
     rmt_channel_handle_t tx = nullptr;
@@ -30,6 +32,17 @@ struct Receiver {
     rmt_symbol_word_t symbols[4] = {};
     rmt_symbol_word_t trigger{};
 };
+
+bool on_transmitted(rmt_channel_handle_t, const rmt_tx_done_event_data_t*, void* argument)
+{
+    auto& receiver = *static_cast<Receiver*>(argument);
+    const std::int64_t completed_us = esp_timer_get_time();
+    BaseType_t woken = pdFALSE;
+    if (xQueueSendFromISR(receiver.tx_events, &completed_us, &woken) != pdTRUE) {
+        xTaskNotifyFromISR(receiver.task, 2, eSetBits, &woken);
+    }
+    return woken == pdTRUE;
+}
 
 bool on_received(rmt_channel_handle_t, const rmt_rx_done_event_data_t* event, void* argument)
 {
@@ -46,6 +59,8 @@ esp_err_t init_receiver(Receiver& receiver)
     using namespace smart_traffic::hardware::pins;
     receiver.events = xQueueCreate(1, sizeof(rmt_rx_done_event_data_t));
     if (!receiver.events) return ESP_ERR_NO_MEM;
+    receiver.tx_events = xQueueCreate(1, sizeof(std::int64_t));
+    if (!receiver.tx_events) return ESP_ERR_NO_MEM;
     receiver.task = xTaskGetCurrentTaskHandle();
     rmt_rx_channel_config_t rx_config{};
     rx_config.gpio_num = ultrasonic_echo;
@@ -65,6 +80,10 @@ esp_err_t init_receiver(Receiver& receiver)
     tx_config.mem_block_symbols = 64;
     tx_config.trans_queue_depth = 1;
     err = rmt_new_tx_channel(&tx_config, &receiver.tx);
+    if (err != ESP_OK) return err;
+    rmt_tx_event_callbacks_t tx_callbacks{};
+    tx_callbacks.on_trans_done = on_transmitted;
+    err = rmt_tx_register_event_callbacks(receiver.tx, &tx_callbacks, &receiver);
     if (err != ESP_OK) return err;
     rmt_copy_encoder_config_t encoder_config{};
     err = rmt_new_copy_encoder(&encoder_config, &receiver.encoder);
@@ -161,41 +180,46 @@ void ultrasonic_task(void* argument)
     bool init_failed = false;
     bool running = false;
     bool measuring = false;
+    bool transmitting = false;
     bool valid_reported = false;
+    std::uint32_t active_generation = 0;
     std::int64_t started_us = 0;
-    std::int64_t next_us = 0;
+    std::int64_t tx_started_us = 0;
+    TriggerSchedule schedule;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         Command cmd{};
         if (xQueueReceive(ctx.ultrasonic, &cmd, 0) == pdTRUE) {
+            active_generation = cmd.generation;
             if (measuring) {
                 const esp_err_t err = reset_rx(receiver);
                 measuring = false;
                 if (err != ESP_OK) {
                     init_failed = true;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
                            "FAIL: RX cancellation: %s", esp_err_to_name(err));
                 }
             }
             running = false;
             if (cmd.stop) {
                 report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, false, false, "Ultrasonic sampling stopped");
-            } else {
-                if (!ultrasonic_verified) {
+            } else if (!ultrasonic_verified) {
                 report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, false, false,
                        "NOT TESTED: ultrasonic electrical configuration not verified");
-                } else {
+            } else {
                 filter.emplace(Config{340000, 20, 4000, cmd.arg1, cmd.arg2, cmd.arg3});
                 if (!filter->valid_config()) {
-                    report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, "FAIL: invalid filter configuration");
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                                "FAIL: invalid filter configuration");
                 } else if (init_failed) {
-                    report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, "FAIL: sensor initialization requires reboot");
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                                "FAIL: sensor initialization requires reboot");
                 } else {
                     if (!initialized) {
                         const esp_err_t err = init_receiver(receiver);
                         if (err != ESP_OK) {
                             init_failed = true;
-                            report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false,
+                            report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
                                    "FAIL: RMT initialization: %s; reboot required", esp_err_to_name(err));
                         } else {
                             initialized = true;
@@ -204,11 +228,9 @@ void ultrasonic_task(void* argument)
                     if (initialized) {
                         running = true;
                         valid_reported = false;
-                        next_us = esp_timer_get_time();
-                        report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false,
-                               "Ultrasonic sampling started; verify distance against a reference");
+                        report_test(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false, active_generation,
+                                    "Ultrasonic sampling started; verify distance against a reference");
                     }
-                }
                 }
             }
         }
@@ -216,28 +238,58 @@ void ultrasonic_task(void* argument)
         xTaskNotifyWait(0, UINT32_MAX, &flags, 0);
         if (flags != 0) {
             running = false;
+            init_failed = true;
             if (measuring) {
                 const esp_err_t err = reset_rx(receiver);
                 measuring = false;
                 if (err != ESP_OK) {
                     init_failed = true;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
                            "FAIL: RMT overflow recovery: %s", esp_err_to_name(err));
                 }
             }
-            report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, "FAIL: RMT event queue overflow");
+            report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                        "FAIL: RMT event queue overflow");
         }
         const std::int64_t now = esp_timer_get_time();
-        if (running && !measuring && now >= next_us) {
+        std::int64_t tx_completed_us = 0;
+        if (initialized && xQueueReceive(receiver.tx_events, &tx_completed_us, 0) == pdTRUE) {
+            if (!transmitting) {
+                running = false;
+                init_failed = true;
+                report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                            "FAIL: unexpected RMT transmit completion");
+            } else {
+                transmitting = false;
+                schedule.triggered(tx_completed_us);
+            }
+        }
+        if (transmitting && now - tx_started_us >= 80000) {
+            transmitting = false;
+            running = false;
+            init_failed = true;
+            if (measuring) {
+                const esp_err_t err = reset_rx(receiver);
+                measuring = false;
+                if (err != ESP_OK) {
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                                "FAIL: RX cancellation after TX timeout: %s", esp_err_to_name(err));
+                }
+            }
+            report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
+                        "FAIL: RMT trigger completion timed out; reboot required");
+        }
+        if (running && !measuring && !transmitting && schedule.due(now)) {
             const esp_err_t err = start_measurement(receiver);
             if (err != ESP_OK) {
                 running = false;
-                report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false,
+                report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
                        "FAIL: RMT measurement: %s", esp_err_to_name(err));
             } else {
                 measuring = true;
+                transmitting = true;
                 started_us = now;
-                next_us = now + 100000;
+                tx_started_us = now;
             }
         }
         if (measuring) {
@@ -255,11 +307,11 @@ void ultrasonic_task(void* argument)
                        presence_name(result.presence), result.detection_event ? 1U : 0U);
                 if (result.status == SensorStatus::valid && !valid_reported) {
                     valid_reported = true;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, false, true,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::not_tested, false, true, active_generation,
                            "Valid ultrasonic sample available for comparison with a reference");
                 } else if (result.status != SensorStatus::valid && result.status != SensorStatus::warming_up) {
                     valid_reported = false;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false, active_generation,
                            "Invalid ultrasonic sample; physical test remains unverified");
                 }
             } else if (now - started_us >= 80000) {
@@ -268,12 +320,12 @@ void ultrasonic_task(void* argument)
                 if (err != ESP_OK) {
                     running = false;
                     init_failed = true;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::fail, true, false, active_generation,
                            "FAIL: RMT timeout recovery: %s", esp_err_to_name(err));
                 } else {
                     const auto result = filter->timeout(static_cast<std::uint64_t>(now / 1000));
                     valid_reported = false;
-                    report(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false,
+                    report_test(ctx, Device::ultrasonic, diagnostic::Status::not_tested, true, false, active_generation,
                            "echo timeout: status=%s presence=%s",
                            status_name(result.status), presence_name(result.presence));
                 }

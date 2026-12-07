@@ -29,6 +29,7 @@ void button_task(void* argument)
     bool pressed_seen[3] = {};
     bool released_seen[3] = {};
     bool reported_complete[3] = {};
+    std::uint32_t generations[3] = {};
     const Device devices[] = {Device::button_emergency, Device::button_ns, Device::button_ew};
     const Button buttons[] = {Button::emergency, Button::north_south_demand, Button::east_west_demand};
     const bool verified[] = {button_emergency_verified, button_ns_verified, button_ew_verified};
@@ -44,9 +45,11 @@ void button_task(void* argument)
                 vTaskDelayUntil(&wake, pdMS_TO_TICKS(10));
                 continue;
             }
+            generations[index] = cmd.generation;
             if (cmd.stop) {
                 running[index] = false;
-                report(ctx, cmd.device, Status::not_tested, true, false, "Button sampling stopped");
+                report_test(ctx, cmd.device, Status::not_tested, true, false,
+                            generations[index], "Button sampling stopped");
             } else {
                 if (!verified[index]) {
                     report(ctx, cmd.device, Status::not_tested, false, false,
@@ -58,7 +61,7 @@ void button_task(void* argument)
                     inputs[index].emplace(Config{buttons[index], active, pull, cmd.arg3});
                     const esp_err_t err = inputs[index]->init();
                     if (err != ESP_OK) {
-                        report(ctx, cmd.device, Status::fail, true, false,
+                        report_test(ctx, cmd.device, Status::fail, true, false, generations[index],
                                "FAIL: button GPIO: %s", esp_err_to_name(err));
                     } else {
                         seen[index] = false;
@@ -66,7 +69,7 @@ void button_task(void* argument)
                         released_seen[index] = false;
                         reported_complete[index] = false;
                         running[index] = true;
-                        report(ctx, cmd.device, Status::not_tested, true, false,
+                        report_test(ctx, cmd.device, Status::not_tested, true, false, generations[index],
                                "Button sampling started; verify press and release");
                     }
                 }
@@ -79,7 +82,7 @@ void button_task(void* argument)
                 const esp_err_t err = inputs[i]->sample(raw, event);
                 if (err != ESP_OK) {
                     running[i] = false;
-                    report(ctx, devices[i], Status::fail, true, false,
+                    report_test(ctx, devices[i], Status::fail, true, false, generations[i],
                            "FAIL: %s sampling: %s", labels[i], esp_err_to_name(err));
                     continue;
                 }
@@ -100,7 +103,7 @@ void button_task(void* argument)
                 }
                 if (pressed_seen[i] && released_seen[i] && !reported_complete[i]) {
                     reported_complete[i] = true;
-                    report(ctx, devices[i], Status::not_tested, false, true,
+                    report_test(ctx, devices[i], Status::not_tested, false, true, generations[i],
                            "%s press and release observed; confirm result", labels[i]);
                 }
             }
