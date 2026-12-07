@@ -40,6 +40,9 @@ public:
 
     esp_err_t init();
     esp_err_t sample(Event& event);
+    esp_err_t sample(bool& raw_high, Event& event);
+    bool stable_known() const { return debouncer_.stable_known(); }
+    bool stable_pressed() const { return debouncer_.stable_pressed(); }
 
 private:
     const Config config_;

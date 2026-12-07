@@ -101,6 +101,12 @@ Implement one component per device, with all pin references imported from `hardw
 
 **In progress:** the buttons component provides a caller-configured GPIO input and non-blocking debounce logic, with host tests for bounce, press/release, held-at-startup, and invalid timing. The ultrasonic component implements host-tested pulse conversion, three-sample median filtering, hysteresis, cooldown, and explicit unknown state on invalid input or timeout; it has no trigger or echo acquisition yet. Both components build but are not used by the foundation application. Button polarity, pull choice, debounce interval, sampling period, and physical press/release behavior remain unverified; no button pins are initialized by the application. Ultrasonic parameters require calibration. The rest of the peripheral drivers and their hardware tests remain outstanding.
 
+The separate [hardware diagnostic project](../diagnostics/README.md) adds an
+RMT-based trigger/echo acquisition path and gated LED, button, ultrasonic and
+buzzer bench tests. These are diagnostic-only, default-disabled, and not yet
+verified on the board. The TFT controller is still unidentified, and USB UVC
+remains separate. No Phase 2 physical acceptance criterion has been passed.
+
 ### Phase 3 — Traffic controller
 
 Implement the traffic finite-state machine and host-testable transition logic before GPIO integration. Conflicting greens must be impossible, all conflicting transitions must include yellow and all-red clearance, emergency requests must use the same safe transition path, and sensor/camera faults must not block controller progress. Keep the one physical signal distinct from the second logical signal. Do not claim vehicle counts from the one HC-SR04.

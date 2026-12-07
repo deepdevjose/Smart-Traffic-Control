@@ -27,9 +27,30 @@ jobs:
             -o /tmp/ultrasonic_filter_test
           /tmp/ultrasonic_filter_test
 
+      - name: Test diagnostic echo parsing
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Idiagnostics/main test/diagnostic_echo_test.cpp \
+            -o /tmp/diagnostic_echo_test
+          /tmp/diagnostic_echo_test
+
+      - name: Test diagnostic command parsing
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -Idiagnostics/main diagnostics/main/protocol.cpp test/diagnostic_protocol_test.cpp \
+            -o /tmp/diagnostic_protocol_test
+          /tmp/diagnostic_protocol_test
+
       - name: Build ESP32-S3 firmware
         uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
         with:
           esp_idf_version: v6.1.1
           target: esp32s3
           path: .
+
+      - name: Build isolated hardware diagnostics
+        uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32s3
+          path: diagnostics

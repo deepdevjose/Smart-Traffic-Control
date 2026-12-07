@@ -6,12 +6,14 @@ ESP-IDF firmware for the IOT214TC Coursework 2 traffic-control project. The proj
 
 - Phase 0: host environment inventory and official UVC-driver review completed. A CH340 serial bridge is present; target identity, board-side USB power, and physical camera compatibility remain unverified.
 - Phase 1: minimal ESP-IDF foundation builds successfully. No flash or hardware test has been performed.
-- Phase 2: a configurable button input, debounce logic, and ultrasonic measurement filtering are present and host-tested, but not activated or tested on hardware. The ultrasonic trigger/echo acquisition and other peripherals are not implemented.
+- Phase 2: the separate diagnostic project provides gated LED, button, ultrasonic acquisition and buzzer tests. These are not integrated into the main firmware and have not been tested on hardware. The TFT controller remains unidentified.
 - Later phases: controller, camera, networking, integration, and experimental validation are not implemented yet.
 
 The pinned GitHub Actions workflow builds the ESP32-S3 target with the same ESP-IDF release.
 
 See [docs/engineering-plan.md](docs/engineering-plan.md) for phase gates, findings, and unresolved compatibility checks.
+The separate [hardware diagnostic project](diagnostics/README.md) provides gated
+bench tests; its build does not establish physical functionality.
 
 ## Firmware baseline
 

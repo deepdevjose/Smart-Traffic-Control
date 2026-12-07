@@ -30,7 +30,9 @@ int main()
 
     Debouncer held_at_boot(20);
     expect(held_at_boot, true, 500, Event::none);
+    assert(!held_at_boot.stable_known());
     expect(held_at_boot, true, 520, Event::pressed);
+    assert(held_at_boot.stable_known() && held_at_boot.stable_pressed());
 
     Event event = Event::pressed;
     assert(!held_at_boot.sample(false, 519, event));
@@ -41,4 +43,10 @@ int main()
     Debouncer invalid(0);
     assert(!invalid.sample(true, 0, event));
     assert(event == Event::none);
+
+    Debouncer released_at_boot(20);
+    expect(released_at_boot, false, 0, Event::none);
+    assert(!released_at_boot.stable_known());
+    expect(released_at_boot, false, 20, Event::none);
+    assert(released_at_boot.stable_known() && !released_at_boot.stable_pressed());
 }

@@ -23,6 +23,9 @@ bool Debouncer::sample(bool pressed, std::uint64_t now_ms, Event& event)
         stable_pressed_ = candidate_pressed_;
         event = stable_pressed_ ? Event::pressed : Event::released;
     }
+    if (now_ms - candidate_since_ms_ >= debounce_ms_) {
+        stable_known_ = true;
+    }
     return true;
 }
 

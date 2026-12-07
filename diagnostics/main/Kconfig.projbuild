@@ -1,0 +1,35 @@
+menu "Hardware diagnostics"
+
+config DIAG_LEDS_VERIFIED
+    bool "Traffic LED electrical configuration has been verified"
+    default n
+    help
+        Enable only after verifying supply, current limiting, and active level.
+
+config DIAG_BUTTON_EMERGENCY_VERIFIED
+    bool "Emergency button electrical configuration has been verified"
+    default n
+    help
+        Enable only after verifying output voltage, active level, and pull requirements.
+
+config DIAG_BUTTON_NS_VERIFIED
+    bool "North-south button electrical configuration has been verified"
+    default n
+
+config DIAG_BUTTON_EW_VERIFIED
+    bool "East-west button electrical configuration has been verified"
+    default n
+
+config DIAG_ULTRASONIC_VERIFIED
+    bool "HC-SR04 electrical configuration has been verified"
+    default n
+    help
+        Enable only after verifying supply, ground, ECHO divider, and TRIG input compatibility.
+
+config DIAG_BUZZER_VERIFIED
+    bool "Buzzer electrical configuration has been verified"
+    default n
+    help
+        Enable only after verifying the supply and 3.3 V high-level control input.
+
+endmenu

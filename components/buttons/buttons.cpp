@@ -53,6 +53,12 @@ esp_err_t Input::init()
 
 esp_err_t Input::sample(Event& event)
 {
+    bool raw_high = false;
+    return sample(raw_high, event);
+}
+
+esp_err_t Input::sample(bool& raw_high, Event& event)
+{
     event = Event::none;
     if (!initialized_) {
         return ESP_ERR_INVALID_STATE;
@@ -61,8 +67,8 @@ esp_err_t Input::sample(Event& event)
     if (now_us < 0) {
         return ESP_ERR_INVALID_STATE;
     }
-    const bool high = gpio_get_level(pin_) != 0;
-    const bool pressed = config_.active_level == ActiveLevel::high ? high : !high;
+    raw_high = gpio_get_level(pin_) != 0;
+    const bool pressed = config_.active_level == ActiveLevel::high ? raw_high : !raw_high;
     return debouncer_.sample(pressed, static_cast<std::uint64_t>(now_us) / 1000, event)
                ? ESP_OK
                : ESP_ERR_INVALID_STATE;
