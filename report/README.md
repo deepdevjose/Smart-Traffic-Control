@@ -1,6 +1,6 @@
 # IOT214TC CW2 report
 
-The English report uses the supplied CW1 report as the layout reference. The PDF has 19 pages of main text, plus the cover, contents and references.
+The English report uses the supplied CW1 report as the layout reference. The PDF has 20 pages of main text, plus the cover, contents and references.
 
 From the repository root, build the PDF with TeX Live and `latexmk`:
 
@@ -8,7 +8,7 @@ From the repository root, build the PDF with TeX Live and `latexmk`:
 latexmk -pdf -outdir=report/build report/2686162-IOT214TC-CW2.tex
 ```
 
-The video link is marked pending. When a URL is available, place it inside the braces of `\newcommand{\demovideo}{}` and rebuild.
+The report's Video Link section includes the [demonstration video on XJTLU Box](https://box.xjtlu.edu.cn/smart-link/2e32bec7-39de-4587-b910-b0699b8c6d0b/) and the [Smart Traffic Control source repository on GitHub](https://github.com/deepdevjose/Smart-Traffic-Control).
 
 Recreate the simulated arrival and service table with:
 
@@ -19,7 +19,7 @@ cc -std=c11 -Wall -Wextra -Werror -Imain main/traffic.c report/traffic_replay.c 
 
 The checked-in replay CSV records that run. The 414-second hardware snapshot is in `bench_snapshot_414s.json`. Additional physical UVC and priority records, six-window vision measurements and decoder results are in `tests/results/`.
 
-The persistence test is recorded in `analytics_validation.json` with the original CSV and the later export. Compare `analytics_pre_restart_export.csv` with `analytics_restart_export.csv` by event identifier and the original field names. The later export also contains newer bench events and the `signal_covered` field. The Analytics screenshot was captured from the ESP32 with **Illustrative** selected.
+The persistence test is recorded in `analytics_validation.json` with the original CSV and the later export. Compare `analytics_pre_restart_export.csv` with `analytics_restart_export.csv` by event identifier and the original field names. The later export also contains newer bench events and the `signal_covered` field. The report shows the ESP32 dashboard in **Live data** mode and its crossing evidence list. The screenshots come from a later bench session.
 
 The local verification on 13 December 2026 passed the traffic FSM scenarios, ultrasonic passage checks, analytics aggregation checks, and template-based plate fixtures. The analytics test was compiled against the generated ESP-IDF headers:
 

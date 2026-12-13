@@ -25,7 +25,7 @@
 \newcommand{\ns}{North--South}
 \newcommand{\ew}{East--West}
 \newcommand{\code}[1]{\texttt{#1}}
-\newcommand{\demovideo}{}
+\newcommand{\demovideo}{https://box.xjtlu.edu.cn/smart-link/2e32bec7-39de-4587-b910-b0699b8c6d0b/}
 \newcommand{\repourl}{https://github.com/deepdevjose/Smart-Traffic-Control}
 \lstset{basicstyle=\small\ttfamily,columns=fullflexible,keepspaces=true,
   showstringspaces=false,breaklines=true,frame=single,rulecolor=\color{black!35},
@@ -57,6 +57,11 @@ Adaptive signalling, emergency priority and persistent traffic analytics\par
 \textbf{Student ID:} & 2686162 \\
 \textbf{Module:} & IOT214TC -- Embedded Systems
 \end{tabular}
+\par\vspace{8mm}
+\href{\demovideo}{\underline{Demonstration video}}
+\quad\textbar\quad
+\href{\repourl}{\underline{GitHub repository}}
+\par
 \end{titlepage}
 
 \pagenumbering{roman}
@@ -228,6 +233,31 @@ USB-UART & Programme and monitor & Firmware upload and 115,200 bit/s serial tele
 \end{table}
 
 The ECHO divider protects the logic input from the nominal 5 V module output. It is distinct from the triggering path and is the only level translation in this sensing interface. Ground continuity is needed both for pulse timing and for the lamp inputs to interpret their commanded levels. GPIO assignments are centralised in \code{diagnostics.h} so the build, wiring table and peripheral test images can be checked against the same source.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.85\linewidth,height=.16\textheight,keepaspectratio,trim=310bp 326bp 310bp 80bp,clip]{dashboard-diagnostics.png}
+\caption{Live diagnostics during bench operation. The dashboard shows the lamp state, ultrasonic range and echo counters, button states, TFT status, camera format and flash history.}
+\label{fig:dashboard-diagnostics}
+\end{figure}
+
+\clearpage
+\subsection{Prototype in operation}
+Figure~\ref{fig:prototype-photos} shows the final breadboard assembly during a bench demonstration. Its physical signal represents \ns{}. The TFT displays both approaches, while the browser shows the \ns{} camera stream alongside the live phase and countdown (Figure~\ref{fig:dashboard-overview}).
+
+\begin{center}
+\includegraphics[width=.325\linewidth]{prototype-bench.jpg}\hfill
+\includegraphics[width=.325\linewidth]{prototype-tft.jpg}\hfill
+\includegraphics[width=.325\linewidth]{prototype-red.jpg}
+\captionof{figure}{Final prototype in operation. Left, the assembled system and laptop dashboard. Centre, the TFT shows both approaches and the countdown. Right, the physical \ns{} signal is red, with the HC-SR04 in front of the breadboard.}
+\label{fig:prototype-photos}
+\end{center}
+
+\begin{center}
+\includegraphics[width=.96\linewidth,height=.46\textheight,keepaspectratio,trim=308bp 10bp 320bp 3bp,clip]{dashboard-overview.png}
+\captionof{figure}{Intersection Overview in adaptive mode. The dashboard presents the live MJPEG feed, physical \ns{} signal state, virtual \ew{} signal state and recent possible red-light crossings.}
+\label{fig:dashboard-overview}
+\end{center}
 
 \clearpage
 \section{Software System Design}
@@ -679,6 +709,13 @@ Physical removal & Camera unplugged and reconnected while the board stayed power
 
 After the injected failure the bench build was removed and a clean normal firmware with the injection option explicitly off was flashed. The test establishes two fault recovery observations. It does not provide a reliability estimate over repeated hot-plug cycles or a GPIO timing trace during the camera outage.
 
+\begin{figure}[!ht]
+\centering
+\includegraphics[height=.13\textheight,trim=665bp 285bp 682bp 288bp,clip]{dashboard-snapshot.png}
+\caption{A retained bench JPEG opened inside the dashboard, with the event time and a direct image link.}
+\label{fig:snapshot-viewer}
+\end{figure}
+
 \clearpage
 \subsection{Persistence and analytics validation}
 \label{sec:analytics-tests}
@@ -698,12 +735,15 @@ Emergency response & The accepted request during \ew{} yellow reached \ns{} prio
 \end{tabularx}
 \end{table}
 
-The totals describe detections during repeated target presentations at one bench sensing zone. A physical comparison of timing policies requires a labelled trial for each mode. Figure~\ref{fig:analytics-dashboard} shows the chart layout with an illustrative rate of $100\times12/248=4.84\%$.
+The archived totals describe detections during repeated target presentations at one bench sensing zone. A physical comparison of timing policies requires a labelled trial for each mode. Figure~\ref{fig:analytics-dashboard} shows the ESP32 journal in a later bench session. The displayed rate is $100\times410/990=41.41\%$, using the detections with a known signal state as the denominator. These cumulative bench detections include activity outside the controlled restart test.
 
-\begin{figure}[h!]
+\begin{figure}[!ht]
 \centering
-\includegraphics[width=.96\linewidth,height=.43\textheight,keepaspectratio]{analytics-dashboard.png}
-\caption{Traffic Analytics in Illustrative mode. The demonstration dataset contains 248 detections and 12 possible violations. Physical measurements appear under Live data, which reads the ESP32 journal. The views display volume, possible violations, interval frequency and cumulative frequency.}
+\includegraphics[width=.96\linewidth,height=.30\textheight,keepaspectratio,trim=310bp 24bp 321bp 8bp,clip]{analytics-hourly.png}
+
+\smallskip
+\includegraphics[width=.96\linewidth,height=.105\textheight,keepaspectratio]{crossing-evidence.png}
+\caption{ESP32 dashboard in Live data mode on 13 December 2026. Above, hourly bench detections and possible violations, with frequency and cumulative plots. Below, links to retained camera snapshots.}
 \label{fig:analytics-dashboard}
 \end{figure}
 
@@ -761,6 +801,8 @@ Flash batching trades write frequency against the interval of records at risk du
 \else
 \href{\demovideo}{Open the CW2 demonstration video.}
 \fi
+
+\href{\repourl}{Open the Smart Traffic Control source repository on GitHub.}
 
 The demonstration sequence covers hardware connections, the ultrasonic count and TFT, fixed and adaptive timing, physical emergency priority, concurrent camera streaming, restoration of the traffic history after restart, and CSV export. The report's test tables provide the matching identifiers and observations.
 
