@@ -36,3 +36,8 @@ void evidence_request(uint64_t event_ms, uint64_t utc_ms, uint32_t red_period);
 bool evidence_available(evidence_key_t key);
 uint32_t evidence_revision(void);
 size_t evidence_read_jpeg(evidence_key_t key, uint8_t buffer[EVIDENCE_MAX_BYTES], int32_t *frame_offset_ms);
+
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+uint32_t evidence_bench_saved(void);
+bool evidence_bench_clear(void);
+#endif

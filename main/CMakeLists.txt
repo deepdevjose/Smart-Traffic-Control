@@ -10,3 +10,7 @@ idf_component_register(
 if(SMART_TRAFFIC_TEST_UVC_STALL)
     set_property(SOURCE "test_camera.c" APPEND PROPERTY COMPILE_DEFINITIONS SMART_TRAFFIC_TEST_UVC_STALL)
 endif()
+
+if(SMART_TRAFFIC_TEST_EVIDENCE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SMART_TRAFFIC_TEST_EVIDENCE)
+endif()

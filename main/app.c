@@ -2,6 +2,9 @@
 #include "traffic_history.h"
 #include "traffic_analytics.h"
 #include "vision.h"
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+#include "violation_evidence.h"
+#endif
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdatomic.h>
@@ -98,8 +101,11 @@ int diagnostics_json(char *buffer, size_t size)
         (unsigned)traffic->max_switch_delay_ms, (unsigned)traffic->switches);
 }
 
-static void serial_command(void)
+static void serial_command(diagnostics_result_t *result)
 {
+#ifndef SMART_TRAFFIC_TEST_EVIDENCE
+    (void)result;
+#endif
     char command;
     for (int i = 0; i < 8 && read(STDIN_FILENO, &command, 1) == 1; i++) {
         switch (command) {
@@ -118,6 +124,24 @@ static void serial_command(void)
         case 't':
             diagnostics_queue_test(TEST_TFT);
             break;
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+        case 'r':
+            result->traffic.max_switch_delay_ms = 0;
+            puts("EVIDENCE_BENCH_RESET");
+            break;
+        case 'e': {
+            const uint64_t event_ms = esp_timer_get_time() / 1000;
+            evidence_request(event_ms, analytics_utc_at(event_ms), result->ns_red_period);
+            break;
+        }
+        case 'c':
+            if (!evidence_bench_clear()) puts("EVIDENCE_BENCH_CLEAN_ERROR");
+            break;
+        case 'v':
+            printf("EVIDENCE_BENCH %u %u\n", (unsigned)evidence_bench_saved(),
+                   (unsigned)result->traffic.max_switch_delay_ms);
+            break;
+#endif
         }
     }
 }
@@ -312,7 +336,7 @@ static void traffic_task(void *context)
         latest = result;
         portEXIT_CRITICAL(&lock);
         if (serial_available) {
-            serial_command();
+            serial_command(&result);
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }

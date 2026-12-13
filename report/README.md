@@ -28,3 +28,16 @@ cc -std=c11 -Wall -Wextra -Werror -Ibuild/config -I"$IDF_PATH/components/esp_com
   -Imain main/analytics_model.c tests/analytics_model_test.c -o /tmp/stc-analytics-test
 /tmp/stc-analytics-test
 ```
+
+Use this command to run the snapshot retention and frame-window checks.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -Imain \
+  tests/violation_evidence_policy_test.c \
+  -o /tmp/stc-evidence-policy-test
+
+/tmp/stc-evidence-policy-test
+```
+
+The [snapshot integration record](../tests/results/violation_evidence_validation.md) gives the event and frame timestamps, HTTP results, and both hashes from the reboot check.
+It also describes the UART-based load test. The [raw benchmark results](../tests/results/violation_evidence_benchmark.json) record the six intervals with streaming and plate recognition active.

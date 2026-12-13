@@ -58,6 +58,9 @@ static uint32_t current_session;
 static atomic_bool capture_ready;
 static atomic_bool catalog_loaded;
 static atomic_uint revision;
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+static atomic_uint benchmark_saved;
+#endif
 
 static uint64_t utc_now(void)
 {
@@ -137,6 +140,9 @@ static bool store_photo(evidence_file_t entry, const uint8_t *photo)
         catalog[count++] = entry;
         used_bytes += entry.size;
         atomic_fetch_add(&revision, 1);
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+        atomic_fetch_add(&benchmark_saved, 1);
+#endif
     } else {
         unlink(temporary);
     }
@@ -185,34 +191,36 @@ static size_t compress_photo(const codec_buffers_t *buffers, size_t source_size)
     };
     esp_jpeg_image_output_t decoded;
     if (esp_jpeg_get_image_info(&config, &decoded) != ESP_OK) return 0;
+    const unsigned source_width = decoded.width, source_height = decoded.height;
     const struct {
         esp_jpeg_image_scale_t scale;
         unsigned divisor;
     } scales[] = {{JPEG_IMAGE_SCALE_1_2, 2}, {JPEG_IMAGE_SCALE_1_4, 4}, {JPEG_IMAGE_SCALE_1_8, 8}};
     for (unsigned i = 0; i < sizeof(scales) / sizeof(scales[0]); i++) {
-        const unsigned width = decoded.width / scales[i].divisor;
-        const unsigned height = decoded.height / scales[i].divisor;
+        const unsigned width = source_width / scales[i].divisor;
+        const unsigned height = source_height / scales[i].divisor;
         if (!width || !height || width > IMAGE_WIDTH || height > IMAGE_HEIGHT) continue;
         config.out_scale = scales[i].scale;
         config.priv.read = 0;
-        if (esp_jpeg_decode(&config, &decoded) != ESP_OK) return 0;
+        if (esp_jpeg_decode(&config, &decoded) != ESP_OK) continue;
         jpeg_enc_config_t encoder_config = DEFAULT_JPEG_ENC_CONFIG();
         encoder_config.width = decoded.width;
         encoder_config.height = decoded.height;
         encoder_config.src_type = JPEG_PIXEL_FORMAT_RGB888;
         encoder_config.quality = 65;
         jpeg_enc_handle_t encoder = NULL;
-        if (jpeg_enc_open(&encoder_config, &encoder) != JPEG_ERR_OK) return 0;
+        if (jpeg_enc_open(&encoder_config, &encoder) != JPEG_ERR_OK) continue;
         int size = 0;
         const int input_bytes = decoded.width * decoded.height * 3;
         jpeg_error_t error = jpeg_enc_process(encoder, buffers->rgb, input_bytes,
                                              buffers->output, EVIDENCE_MAX_BYTES, &size);
-        if (error != JPEG_ERR_OK && jpeg_enc_set_quality(encoder, 45) == JPEG_ERR_OK) {
+        if ((error != JPEG_ERR_OK || size <= 0 || size > EVIDENCE_MAX_BYTES) &&
+            jpeg_enc_set_quality(encoder, 45) == JPEG_ERR_OK) {
             error = jpeg_enc_process(encoder, buffers->rgb, input_bytes,
                                      buffers->output, EVIDENCE_MAX_BYTES, &size);
         }
         jpeg_enc_close(encoder);
-        return error == JPEG_ERR_OK && size > 0 && size <= EVIDENCE_MAX_BYTES ? size : 0;
+        if (error == JPEG_ERR_OK && size > 0 && size <= EVIDENCE_MAX_BYTES) return size;
     }
     return 0;
 }
@@ -267,6 +275,15 @@ static void evidence_task(void *context)
     for (;;) {
         capture_request_t request;
         if (xQueueReceive(requests, &request, pdMS_TO_TICKS(5000)) == pdTRUE) {
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+            if (!request.red_period) {
+                xSemaphoreTake(catalog_lock, portMAX_DELAY);
+                while (count && remove_file(count - 1)) {}
+                puts(count ? "EVIDENCE_BENCH_CLEAN_ERROR" : "EVIDENCE_BENCH_CLEAN");
+                xSemaphoreGive(catalog_lock);
+                continue;
+            }
+#endif
             if (ready) capture_photo(&buffers, request);
         }
         const uint64_t now = utc_now();
@@ -280,14 +297,23 @@ static void evidence_task(void *context)
 
 void evidence_start(const char *root, uint32_t session)
 {
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+    snprintf(directory, sizeof(directory), "%s/evidence_bench", root);
+#else
     snprintf(directory, sizeof(directory), "%s/evidence", root);
+#endif
     snprintf(temporary, sizeof(temporary), "%s/photo.tmp", directory);
     const int created = mkdir(directory, 0755);
     if (created != 0 && errno != EEXIST) {
         ESP_LOGW(TAG, "Could not create the evidence directory");
         return;
     }
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+    current_session = 0;
+    (void)session;
+#else
     current_session = session;
+#endif
     catalog_lock = xSemaphoreCreateMutex();
     requests = xQueueCreate(8, sizeof(capture_request_t));
     if (!catalog_lock || !requests ||
@@ -302,6 +328,19 @@ void evidence_request(uint64_t event_ms, uint64_t utc_ms, uint32_t red_period)
     const capture_request_t request = {.event_ms = event_ms, .utc_ms = utc_ms, .red_period = red_period};
     xQueueSend(requests, &request, 0);
 }
+
+#ifdef SMART_TRAFFIC_TEST_EVIDENCE
+uint32_t evidence_bench_saved(void)
+{
+    return atomic_load(&benchmark_saved);
+}
+
+bool evidence_bench_clear(void)
+{
+    const capture_request_t cleanup = {0};
+    return atomic_load(&catalog_loaded) && xQueueSend(requests, &cleanup, 0) == pdTRUE;
+}
+#endif
 
 uint32_t evidence_revision(void)
 {

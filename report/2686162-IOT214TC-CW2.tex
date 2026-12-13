@@ -338,9 +338,9 @@ Camera faults are confined to the USB service path. When a session has received 
 \label{sec:analytics-design}
 The sonar task records an arrival after the presence filter confirms it. A possible red-light crossing requires the first and second near echoes to share a nonzero red-period identifier. The logger records the arrival and possible violation with the same uptime and approach. Once the browser synchronizes the clock, a separate task can attach a camera frame from the same red period within 500~ms of detection. The live plate reading remains independent of the event.
 
-The task scales the frame to at most $240\times160$ pixels and recompresses it as a JPEG of at most 24~KiB~\cite{newjpeg}. LittleFS holds up to 48 images and 768~KiB of JPEG data. Photos expire after 24 hours, with the oldest removed sooner if capacity is reached. Clock synchronization after reboot allows the device to serve retained photos and purge expired ones.
+The task scales the frame to at most $240\times160$ pixels and recompresses it as a JPEG of at most 24~KiB~\cite{newjpeg}. It reduces quality and can retry at quarter or eighth scale to meet this limit. LittleFS holds up to 48 images and 768~KiB of JPEG data. Photos expire after 24 hours, with the oldest removed sooner if capacity is reached. Clock synchronization after reboot allows the device to serve retained photos and purge expired ones.
 
-In a board check, event 1574 linked a $240\times160$ image of 3,781 bytes captured 46~ms after the first near echo. The CSV provided the same link, and HTTP returned identical image bytes after reboot and clock synchronization. A host test checked the 24-hour expiry boundary.
+In a board check, event 1574 linked a $240\times160$ image of 3,781 bytes captured 46~ms after the first near echo. The CSV provided the same link, and HTTP returned identical image bytes after reboot and clock synchronization. The validation record lists both SHA-256 digests and the event and frame timestamps~\cite{evidencetest}. A host test checked the 24-hour expiry boundary.
 
 \begin{table}[h!]
 \centering\small
@@ -646,6 +646,8 @@ An earlier, shorter build with a fixed 200 ms post-processing delay produced 19 
 
 At the ends of the active windows, the largest free internal-memory block was 108--112 KiB and the largest PSRAM block was 3.56 MiB. These are snapshots. Total free memory cannot substitute for the largest contiguous block when budgeting a future tensor arena.
 
+A later test used three paired 30~s intervals with live streaming, plate recognition, analytics, and adaptive control active. Synthetic requests exercised the evidence task during \ns{} red. The device saved 29 of 31 requested photos. Pooled MJPEG throughput was 5.15~FPS while the snapshot task was idle and 5.35~FPS under capture load, with mixed changes across the pairs. Plate processing ran at 2.94 and 2.81~FPS, respectively. The maximum scheduled phase lateness was 11 and 10~ms, and the lowest sampled free internal heap was 115.4 and 98.1~KiB~\cite{evidencetest}.
+
 \clearpage
 \subsection{Decoder experiment and recovery tests}
 The decoder microbenchmark runs as an independent ESP-IDF application without concurrent UVC and Wi-Fi activity. Every case used the same synthetic 480 by 320, 4:2:0 baseline JPEG in PSRAM. The output was aligned and RGB888. Each case used one warm-up and 24 timed attempts. The benchmark first varied the decoder at quarter scale, then varied the scale using \code{esp\_jpeg} alone. Luma PSNR compared each result with a Pillow reference at 120 by 80, with bilinear expansion of the 60 by 40 output to the common grid \cite{decodebench,newjpeg}.
@@ -795,6 +797,9 @@ Smart Traffic Control project, \textit{ESP32-S3 JPEG Decoder Microbenchmark}, fi
 
 \bibitem{newjpeg}
 Espressif Systems, \textit{ESP\_NEW\_JPEG: Espressif JPEG Encoder and Decoder}, component version 1.0.2. \href{https://components.espressif.com/components/espressif/esp_new_jpeg/versions/1.0.2/readme}{ESP Component Registry}.
+
+\bibitem{evidencetest}
+J. M. Cortes Ceron, \textit{Red-light Snapshot Validation}, project repository, 2026. See \code{tests/results/violation\_evidence\_validation.md}.
 
 \bibitem{nvs}
 Espressif Systems, \textit{Non-Volatile Storage Library}, ESP-IDF Programming Guide v6.1. \href{https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/storage/nvs_flash.html}{Online guide}.

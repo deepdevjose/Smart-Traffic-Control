@@ -62,9 +62,13 @@ void analytics_emit(analytics_event_t event)
     event.mode = boot_mode;
     if (xQueueSend(pending, &event, 0) != pdTRUE) {
         atomic_fetch_add(&dropped, 1);
-    } else if (event.kind == EVENT_VEHICLE && (event.flags & ANALYTICS_ON_RED) && event.utc_ms) {
+        return;
+    }
+#ifndef SMART_TRAFFIC_TEST_EVIDENCE
+    if (event.kind == EVENT_VEHICLE && (event.flags & ANALYTICS_ON_RED) && event.utc_ms) {
         evidence_request(event.uptime_ms, event.utc_ms, event.red_period);
     }
+#endif
 }
 
 bool analytics_sync_clock(uint64_t utc_ms)
