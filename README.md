@@ -36,6 +36,10 @@ El monitor funciona a 115200 bps. Envía `?` para recibir una instantánea JSON.
 
 Conecta un teléfono o computadora a **Smart-Traffic-Lab** con la contraseña **TrafficLab214** y abre [http://192.168.4.1/](http://192.168.4.1/). Mantén la conexión si el dispositivo avisa que la red carece de internet. El estado en JSON está en `GET /api/status`. **Cámara en vivo** reproduce el flujo [MJPEG de la ESP32](http://192.168.4.1:81/stream) y conserva las estadísticas. La transmisión admite un visor simultáneo. Usa **Pausar video** para liberar la conexión.
 
+## Versión estable para CW2
+
+La etiqueta Git `v0.2-vision-baseline` identifica el firmware normal con el control adaptativo y la recuperación UVC. El [microbenchmark JPEG](tests/jpeg_decoder/README.md) es un proyecto de banco independiente.
+
 ## Línea base de visión
 
 `camera_task` gestiona la adquisición UVC. La publicación JPEG guarda el último fotograma en PSRAM y señala su disponibilidad. `vision_task` copia ese fotograma a un búfer propio, lo decodifica a escala 1:4, recorta una región inferior central y genera una entrada de luminancia de 96 × 96 con relleno para conservar la relación de aspecto. La notificación conserva una sola señal pendiente y permite saltar directamente al fotograma más reciente. `traffic_task` ejecuta la máquina de estados con sus entradas físicas y simuladas.

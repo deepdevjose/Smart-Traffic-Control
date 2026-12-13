@@ -1,0 +1,112 @@
+{
+  "tag": "v0.2-vision-baseline",
+  "revision": "35489d4c380a6b5de4d98fe5e76758dc4dd631f5",
+  "idf_version": "6.1.1",
+  "uvc_stall_injection": false,
+  "firmware_app_sha256": "5bd363fedbfb0843b0e48fdda5d0667c3e1ea399a57723fcdbcf609efa16c95e",
+  "initial_uptime_s": 121,
+  "initial_traffic": {
+    "mode": "smart",
+    "ns": 1,
+    "ew": 1,
+    "remaining_ms": 443,
+    "green_ms": 5000,
+    "pending_ns": 0,
+    "pending_ew": 0,
+    "priority": false,
+    "priority_delay_ms": 0,
+    "switch_delay_ms": 0,
+    "switches": 45
+  },
+  "checks": {
+    "stream_and_vision": {
+      "decoded_stream_frames": 8,
+      "prepared": 6
+    },
+    "camera_disconnected": {
+      "uptime_s": 125,
+      "http_jpegs": 22,
+      "switches": 46
+    },
+    "camera_reconnected": {
+      "uptime_s": 164,
+      "http_jpegs": 212,
+      "switches": 61
+    },
+    "emergency_requested": {
+      "uptime_s": 161,
+      "camera": {
+        "phase": 3,
+        "error": "ESP_OK",
+        "width": 480,
+        "height": 320,
+        "frames": 181,
+        "bytes": 7428
+      },
+      "traffic": {
+        "mode": "smart",
+        "ns": 1,
+        "ew": 2,
+        "remaining_ms": 1996,
+        "green_ms": 5000,
+        "pending_ns": 0,
+        "pending_ew": 0,
+        "priority": true,
+        "priority_delay_ms": 0,
+        "switch_delay_ms": 9,
+        "switches": 59
+      },
+      "vision_processed": 691
+    },
+    "priority_ns_green": {
+      "uptime_s": 164,
+      "camera": {
+        "phase": 3,
+        "error": "ESP_OK",
+        "width": 480,
+        "height": 320,
+        "frames": 199,
+        "bytes": 6928
+      },
+      "traffic": {
+        "mode": "smart",
+        "ns": 3,
+        "ew": 1,
+        "remaining_ms": 9819,
+        "green_ms": 10000,
+        "pending_ns": 0,
+        "pending_ew": 0,
+        "priority": true,
+        "priority_delay_ms": 3000,
+        "switch_delay_ms": 9,
+        "switches": 61
+      },
+      "vision_processed": 705
+    }
+  },
+  "final_status": {
+    "uptime_s": 164,
+    "camera": {
+      "phase": 3,
+      "error": "ESP_OK",
+      "width": 480,
+      "height": 320,
+      "frames": 199,
+      "bytes": 6928
+    },
+    "traffic": {
+      "mode": "smart",
+      "ns": 3,
+      "ew": 1,
+      "remaining_ms": 9819,
+      "green_ms": 10000,
+      "pending_ns": 0,
+      "pending_ew": 0,
+      "priority": true,
+      "priority_delay_ms": 3000,
+      "switch_delay_ms": 9,
+      "switches": 61
+    },
+    "vision_processed": 705
+  }
+}
