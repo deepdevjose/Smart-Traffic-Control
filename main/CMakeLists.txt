@@ -1,0 +1,7 @@
+idf_component_register(
+    SRCS "app.c" "web.c" "traffic.c" "traffic_display.c" "test_buttons.c" "test_ultrasonic.c"
+         "test_lamps.c" "test_buzzer.c" "test_tft.c" "test_camera.c"
+    INCLUDE_DIRS "."
+    PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_driver_rmt esp_wifi
+                  esp_event esp_netif nvs_flash esp_http_server esp_timer
+    EMBED_FILES "dashboard.html")

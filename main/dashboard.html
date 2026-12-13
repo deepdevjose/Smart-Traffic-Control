@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Smart Traffic | Control de tráfico</title>
+<style>
+:root{font-family:"Bahnschrift","Arial Narrow",system-ui,sans-serif;color:#14283b;background:#eff3f6;
+--ink:#14283b;--muted:#476075;--line:#ccd8e1;--accent:#006159;--white:#fff}
+*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:42px 28px 48px}
+header{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:24px}
+h1{font-size:clamp(2rem,6vw,3.8rem);letter-spacing:-.06em;line-height:1;margin:0}
+p{margin:.38rem 0 0;line-height:1.5}.sub,.detail,.pins{color:var(--muted)}.pins{font-size:.84rem}
+#connection{white-space:nowrap;text-align:right;color:var(--muted);font-size:.9rem}
+#connection[data-live=true]{color:var(--accent)}h2,h3{margin:0;font-size:1.12rem}
+.signal{background:#173047;color:var(--white);display:grid;grid-template-columns:1fr auto;gap:20px;
+align-items:center;border-radius:14px;padding:22px 24px;margin-bottom:23px}
+.signal .pins,.signal .detail{color:#cfdeeb}.signal h2{margin-bottom:4px}
+.lamps{display:flex;background:#0f2234;padding:12px;gap:12px;border-radius:42px;border:1px solid #456078}
+.lamp{width:clamp(24px,6vw,42px);aspect-ratio:1;border-radius:50%;background:#345066;border:2px solid #4b667e}
+#signal[data-phase="1"] .red{background:#ff6468;border-color:#ffabad}
+#signal[data-phase="2"] .yellow{background:#ffc447;border-color:#ffdd92}
+#signal[data-phase="3"] .green{background:#57d7a3;border-color:#a3efce}
+section.list{background:var(--white);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:175px minmax(100px,1fr) auto;align-items:start;
+gap:14px 20px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}.reading{font-weight:650;font-variant-numeric:tabular-nums}
+.detail{font-size:.91rem}.buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.buttons [data-pressed=true]{color:var(--accent)}
+button{justify-self:start;cursor:pointer;font:inherit;font-size:.9rem;font-weight:650;
+color:var(--ink);background:#f6fafc;border:1px solid #9ab0c1;padding:8px 12px;border-radius:6px}
+button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #00796f;outline-offset:3px}
+[hidden]{display:none!important}.signal button{margin-top:12px}
+.traffic-summary{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center;margin-bottom:15px}
+.traffic-summary p{margin:0}.traffic-summary b{font-variant-numeric:tabular-nums}
+.traffic-summary [data-priority=true]{color:#8a3d0c;font-weight:700}#notice{min-height:1.6em;font-size:.92rem}
+@media(max-width:640px){main{padding:26px 14px}header{align-items:start;flex-direction:column;gap:7px}
+#connection{text-align:left}.signal{padding:17px;gap:10px}.lamps{gap:6px;padding:7px}
+.row{grid-template-columns:1fr auto;gap:7px 12px;padding:14px 12px}.row>div:nth-child(2){grid-column:1/-1;grid-row:2}
+.row>button{grid-column:2;grid-row:1}.buttons{gap:8px}.buttons p{overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Smart Traffic</h1><p class="sub">Control de tráfico · ESP32-S3</p></div>
+  <p id="connection" role="status">Conectando con la placa</p>
+</header>
+<div class="traffic-summary" id="traffic-summary" hidden>
+  <div><b id="traffic-mode"></b><p class="detail" id="priority"></p></div>
+  <div><b id="remaining"></b><p class="detail" id="green-duration"></p></div>
+</div>
+<section class="signal" id="signal" data-phase="0" aria-labelledby="signal-title">
+  <div>
+    <h2 id="signal-title">Semáforo</h2>
+    <span class="pins">GPIO 15 / 16 / 17</span>
+    <p id="lamps-value" class="reading">Esperando datos</p>
+    <p class="detail" id="signal-detail">Comprueba la secuencia rojo, amarillo y verde en el módulo.</p>
+    <button data-test="lamps" disabled>Probar semáforo</button>
+  </div>
+  <div class="lamps" aria-hidden="true"><span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span></div>
+</section>
+<section class="list" aria-label="Estado de periféricos">
+  <article class="row">
+    <div><h3>Ultrasonido</h3><span class="pins">HC-SR04 · GPIO 4 / 5</span></div>
+    <div><div class="reading" id="ultrasonic-value">Esperando datos</div><p class="detail" id="ultrasonic-detail"></p></div>
+  </article>
+  <article class="row">
+    <div><h3>Botones</h3><span class="pins">GPIO 6 / 7 / 13</span></div>
+    <div class="buttons">
+      <div><div class="reading">Emergencia</div><p class="detail" id="emergency">—</p></div>
+      <div><div class="reading">Norte–Sur</div><p class="detail" id="ns">—</p></div>
+      <div><div class="reading">Este–Oeste</div><p class="detail" id="ew">—</p></div>
+    </div>
+  </article>
+  <article class="row">
+    <div><h3>Pantalla TFT</h3><span class="pins">SPI · GPIO 8–12</span></div>
+    <div><div class="reading" id="tft-value">Esperando datos</div><p class="detail" id="tft-detail">Busca cuatro bloques de color con borde negro.</p></div>
+    <button data-test="tft" disabled>Enviar patrón</button>
+  </article>
+  <article class="row">
+    <div><h3>Buzzer</h3><span class="pins">MH-FMG · GPIO 18</span></div>
+    <div><div class="reading" id="buzzer-value">Esperando datos</div><p class="detail" id="buzzer-detail">Escucha un pitido breve al iniciar la prueba.</p></div>
+    <button data-test="buzzer" disabled>Emitir pitido</button>
+  </article>
+  <article class="row">
+    <div><h3>Cámara UVC</h3><span class="pins">USB-OTG · 349c:3307</span></div>
+    <div><div class="reading" id="camera-value">Esperando datos</div><p class="detail" id="camera-detail"></p></div>
+  </article>
+</section>
+<p id="notice" role="status"></p>
+</main>
+<script>
+const byId = (id) => document.getElementById(id);
+const set = (id, value) => { byId(id).textContent = value; };
+const actions = [...document.querySelectorAll('[data-test]')];
+const lightNames = ['Apagado', 'Rojo', 'Amarillo', 'Verde'];
+const cameraStates = ['Esperando cámara', 'Negociando formato', 'Esperando fotogramas', 'Recibiendo MJPEG', 'Error de cámara'];
+const number = new Intl.NumberFormat('es', { maximumFractionDigits: 1 });
+const busy = new Set();
+let online = false;
+
+function render(state) {
+  const { ultrasonic, buttons, lamps, tft, buzzer, camera, traffic } = state;
+  const bench = traffic.mode === 'bench';
+  byId('traffic-summary').hidden = bench;
+  set('traffic-mode', traffic.mode === 'fixed' ? 'Modo fijo' : 'Modo adaptativo');
+  set('priority', traffic.priority ? 'Prioridad de emergencia Norte–Sur' : 'Operación normal');
+  byId('priority').dataset.priority = String(traffic.priority);
+  set('remaining', Math.ceil(traffic.remaining_ms / 1000) + ' s para el cambio');
+  set('green-duration', traffic.green_ms ? 'Último verde programado · ' + traffic.green_ms / 1000 + ' s' : 'Inicio en rojo');
+  set('signal-detail', bench ? 'Comprueba la secuencia rojo, amarillo y verde en el módulo.' :
+    'Este–Oeste virtual · ' + lightNames[traffic.ew] + ' · demanda pendiente ' + traffic.pending_ew);
+  set('tft-detail', bench ? 'Busca cuatro bloques de color con borde negro.' :
+    'Muestra ambas señales, el tiempo restante y el volumen detectado.');
+  set('buzzer-detail', bench ? 'Escucha un pitido breve al iniciar la prueba.' :
+    'Emite un aviso al recibir la solicitud de emergencia.');
+  set('ultrasonic-value', ultrasonic.error !== 'ESP_OK' ? ultrasonic.error :
+    ultrasonic.cm === null ? 'Sin eco válido' :
+    number.format(ultrasonic.cm) + ' cm · ' + (ultrasonic.present ? 'Presencia' : 'Libre'));
+  set('ultrasonic-detail', ultrasonic.detections + ' detecciones · ' +
+    ultrasonic.valid + ' ecos válidos · ' + ultrasonic.missing + ' sin eco');
+  for (const id of ['emergency', 'ns', 'ew']) {
+    const button = buttons[id];
+    byId(id).dataset.pressed = String(button.pressed);
+    set(id, buttons.error === 'ESP_OK'
+      ? (button.pressed ? 'Pulsado' : 'Suelto') + ' · ' + button.presses
+      : buttons.error);
+  }
+  byId('signal').dataset.phase = lamps.phase;
+  set('lamps-value', lamps.error !== 'ESP_OK' ? lamps.error : bench
+    ? lightNames[lamps.phase] + ' · ' + lamps.runs + (lamps.runs === 1 ? ' ciclo' : ' ciclos')
+    : 'Norte–Sur físico · ' + lightNames[lamps.phase] + ' · demanda pendiente ' + traffic.pending_ns);
+  set('buzzer-value', buzzer.error === 'ESP_OK'
+    ? (buzzer.on ? 'Salida activa' : 'Salida inactiva') + ' · ' + buzzer.runs + (buzzer.runs === 1 ? ' pulso' : ' pulsos') : buzzer.error);
+  set('tft-value', tft.error === 'ESP_OK' ?
+    (bench ? (tft.pattern ? 'Patrón enviado · ' + tft.runs : 'Pendiente') : 'Vista de tráfico activa') : tft.error);
+  set('camera-value', cameraStates[camera.phase]);
+  set('camera-detail', camera.error !== 'ESP_OK' ? camera.error : camera.width
+    ? camera.width + ' × ' + camera.height + ' · ' + camera.frames + ' fotogramas · ' + camera.bytes + ' B en el último'
+    : 'Conecta la cámara al puerto USB-OTG con alimentación de 5 V.');
+  for (const action of actions) {
+    const test = action.dataset.test;
+    const output = state[test];
+    action.hidden = !bench;
+    action.disabled = !bench || busy.has(test) || (test !== 'tft' && output.error !== 'ESP_OK')
+      || (test === 'lamps' && lamps.phase !== 0) || (test === 'buzzer' && buzzer.on);
+  }
+  set('connection', 'En vivo · ' + state.uptime_s + ' s');
+  byId('connection').dataset.live = 'true';
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    if (!response.ok) throw new Error('status');
+    render(await response.json());
+    online = true;
+  } catch {
+    online = false;
+    set('connection', 'Sin conexión · últimos datos visibles');
+    byId('connection').dataset.live = 'false';
+    actions.forEach(action => { action.disabled = true; });
+  } finally {
+    setTimeout(refresh, 400);
+  }
+}
+
+actions.forEach(action => action.addEventListener('click', async () => {
+  const test = action.dataset.test;
+  busy.add(test);
+  action.disabled = true;
+  try {
+    const response = await fetch('/api/test/' + test, {
+      method: 'POST', headers: {'X-Traffic-Test': '1'}, signal: AbortSignal.timeout(2500)
+    });
+    if (!response.ok) throw new Error('test');
+    set('notice', 'Orden enviada. Observa el periférico.');
+  } catch {
+    set('notice', 'No se pudo enviar la orden.');
+  } finally {
+    busy.delete(test);
+    if (!online) action.disabled = true;
+  }
+}));
+refresh();
+</script>
+</body>
+</html>
