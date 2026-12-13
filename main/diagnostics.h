@@ -36,7 +36,7 @@ typedef enum {
 typedef struct {
     camera_phase_t phase;
     esp_err_t error;
-    unsigned width, height, frames, bytes;
+    unsigned width, height, frames, bytes, frames_received_total;
 } camera_result_t;
 
 typedef enum { TEST_LAMPS, TEST_BUZZER, TEST_TFT } test_id_t;
@@ -60,7 +60,13 @@ esp_err_t camera_init(void);
 camera_result_t camera_result(void);
 enum { CAMERA_JPEG_CAPACITY = 256 * 1024 };
 size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms);
-uint32_t north_south_red_period(void);
+typedef struct {
+    uint32_t red_period;
+    light_t signal;
+    traffic_phase_t phase;
+} north_south_sample_t;
+
+north_south_sample_t north_south_sample(void);
 esp_err_t camera_web_start(void);
 
 esp_err_t web_start(void);

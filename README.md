@@ -69,6 +69,20 @@ The dashboard shows **Saving to flash** while there are changes in RAM and **Sav
 
 The ESP32's cache speeds up memory access. The NVS partition in flash provides persistence. [Espressif NVS documentation](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/storage/nvs_flash.html)
 
+## Traffic analytics
+
+Open **Analytics** to compare physical North–South detections and possible red-light violations by 15-minute interval, hour, or day. The view shows separate volume bars and violation trends, an interval frequency histogram, and a cumulative frequency curve. **Live data** uses the ESP32 journal. **Illustrative** previews the four charts using an example dataset.
+
+The view shows the highest observed hour, compares high and low demand when enough coverage is available, and reports timing and demand separately for adaptive and fixed mode. Button arrivals stay labelled as simulated. The violation rate divides possible violations by physical detections with a known signal state in the same period. Measuring completed intersection throughput would require another observation point.
+
+The browser provides a UTC time anchor once per boot. The controller continues using monotonic time. Events recorded before the anchor keep their session and elapsed time and stay out of clock-based aggregates. The dashboard uses the browser time zone. Older NVS vehicle and crossing totals remain visible on **Overview**. **Analytics** starts with events from the new journal, whose raw data can be downloaded with **Export events CSV**.
+
+The logger queues arrivals, possible violations, simulated demand, emergency requests, responses, phase changes, and UVC changes in RAM. It writes event batches to LittleFS about every five seconds and samples reliability counters about every 30 seconds. A compact aggregate checkpoint keeps seven days of 15-minute bins, with the remaining journal replayed on startup. Two rotating 2 MiB segments retain recent raw events. A reset can lose queued events that have yet to reach flash. CSV includes the session, UTC milliseconds when available, approach, signal state, and evidence fields. Visual evidence is currently unavailable for recorded events.
+
+The partition table keeps the existing NVS at `0x9000` and the firmware at `0x10000`. The LittleFS partition occupies 6 MiB from `0xa00000`. Use `idf.py -p /dev/ttyUSB0 flash` on the first analytics installation so the new partition table is installed. Firmware formats the analytics partition on first use only if the region is fully erased. [ESP-IDF partition tables](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-guides/partition-tables.html)
+
+Read the summary at `GET /api/analytics`. Use `?view=bins` for `[utc_quarter, vehicles, crossings, simulated_ns, simulated_ew, health_samples, covered_vehicles]`, `?view=events` for recent event records, or `?view=csv` for the retained journal.
+
 ## Stable CW2 baseline
 
 The Git tag `v0.2-vision-baseline` identifies the normal firmware with adaptive control and UVC recovery. The [JPEG decoder microbenchmark](tests/jpeg_decoder/README.md) is a separate bench project.

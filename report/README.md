@@ -1,6 +1,6 @@
 # IOT214TC CW2 report
 
-The English report uses the supplied CW1 report as the layout reference. The PDF has 17 pages of main text, plus the cover, contents and references.
+The English report uses the supplied CW1 report as the layout reference. The PDF has 19 pages of main text, plus the cover, contents and references.
 
 From the repository root, build the PDF with TeX Live and `latexmk`:
 
@@ -18,3 +18,5 @@ cc -std=c11 -Wall -Wextra -Werror -Imain main/traffic.c report/traffic_replay.c 
 ```
 
 The checked-in replay CSV records that run. The 414-second hardware snapshot is in `bench_snapshot_414s.json`. Additional physical UVC and priority records, six-window vision measurements and decoder results are in `tests/results/`.
+
+The persistence test is recorded in `analytics_validation.json` with the original CSV and the later export. Compare `analytics_pre_restart_export.csv` with `analytics_restart_export.csv` by event identifier and the original field names. The later export also contains newer bench events and the `signal_covered` field. The Analytics screenshot was captured from the ESP32 with **Illustrative** selected.

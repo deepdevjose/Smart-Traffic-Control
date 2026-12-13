@@ -1,0 +1,388 @@
+{
+  "purpose": "Bench validation of persistence, event attribution and priority telemetry. Sensor events are not ground-truth vehicle counts.",
+  "date_local": "2026-12-13",
+  "nvs_restart": {
+    "before": {
+      "session": 1,
+      "total": 2,
+      "vehicles_total": 7,
+      "storage": {
+        "error": "ESP_OK",
+        "saved_vehicles": 7,
+        "saved_crossings": 2,
+        "interval_s": 15,
+        "payload_bytes": 272
+      },
+      "events": [
+        {
+          "id": 2,
+          "time_ms": 28052,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 1,
+          "time_ms": 26703,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        }
+      ],
+      "vehicles": [
+        {
+          "id": 7,
+          "time_ms": 28052,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 6,
+          "time_ms": 26703,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 5,
+          "time_ms": 23632,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 4,
+          "time_ms": 22112,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 3,
+          "time_ms": 20882,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 2,
+          "time_ms": 19373,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 1,
+          "time_ms": 17742,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        }
+      ]
+    },
+    "after": {
+      "session": 2,
+      "total": 2,
+      "vehicles_total": 7,
+      "storage": {
+        "error": "ESP_OK",
+        "saved_vehicles": 7,
+        "saved_crossings": 2,
+        "interval_s": 15,
+        "payload_bytes": 272
+      },
+      "events": [
+        {
+          "id": 2,
+          "time_ms": 28052,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 1,
+          "time_ms": 26703,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        }
+      ],
+      "vehicles": [
+        {
+          "id": 7,
+          "time_ms": 28052,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 6,
+          "time_ms": 26703,
+          "session": 1,
+          "on_red": true,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 5,
+          "time_ms": 23632,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 4,
+          "time_ms": 22112,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 3,
+          "time_ms": 20882,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 2,
+          "time_ms": 19373,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        },
+        {
+          "id": 1,
+          "time_ms": 17742,
+          "session": 1,
+          "on_red": false,
+          "signal": "North-South",
+          "source": "ultrasonic"
+        }
+      ]
+    }
+  },
+  "littlefs_restart": {
+    "earlier_export_session": 1,
+    "later_export_session": 2,
+    "earlier_export_last_id": 97,
+    "later_export_last_id": 370,
+    "earlier_rows": 97,
+    "earlier_rows_matching_by_id_on_all_original_fields": 97,
+    "original_csv_fields": [
+      "event_id",
+      "event_type",
+      "session",
+      "timestamp_utc_ms",
+      "uptime_ms",
+      "approach",
+      "source",
+      "traffic_mode",
+      "signal_state",
+      "phase",
+      "red_period_id",
+      "value",
+      "auxiliary",
+      "demand_ns",
+      "demand_ew",
+      "evidence_available",
+      "evidence_ref"
+    ],
+    "original_csv_sha256": "5eb26f17136a0ade5e00de4f2e3485bbb30a287976ad5ce1ec3e5798f4c0390a",
+    "archived_export": "analytics_restart_export.csv",
+    "archived_export_sha256": "1fe31e388f73e736626706dc76d877c3127cac4fd1b98c0bee6aa7f52b3b7a7b",
+    "note": "Additional bench events were recorded between the two downloads. The later schema adds signal_covered.",
+    "crossings_with_matching_physical_detection": 12,
+    "reliability": {
+      "valid_echoes": 4684,
+      "missing_echoes": 4077,
+      "frames_received": 4297,
+      "frames_processed": 3101,
+      "decode_errors": 0,
+      "camera_errors": 0,
+      "recoveries": 0
+    },
+    "mode_totals": [
+      {
+        "mode": "adaptive",
+        "vehicles": 29,
+        "covered": 29,
+        "crossings": 12,
+        "simulated": [
+          1,
+          1
+        ],
+        "transitions": 270,
+        "greens": [
+          45,
+          45
+        ],
+        "green_ms": [
+          274000,
+          227000
+        ],
+        "load_greens": [
+          86,
+          4
+        ],
+        "load_green_ms": [
+          445000,
+          56000
+        ],
+        "pending": [
+          0,
+          0
+        ],
+        "emergency": [
+          0,
+          3,
+          0,
+          0
+        ],
+        "priorities": 1,
+        "priority_ms": 1800,
+        "priority_max_ms": 1800
+      },
+      {
+        "mode": "fixed",
+        "vehicles": 0,
+        "covered": 0,
+        "crossings": 0,
+        "simulated": [
+          0,
+          0
+        ],
+        "transitions": 0,
+        "greens": [
+          0,
+          0
+        ],
+        "green_ms": [
+          0,
+          0
+        ],
+        "load_greens": [
+          0,
+          0
+        ],
+        "load_green_ms": [
+          0,
+          0
+        ],
+        "pending": [
+          0,
+          0
+        ],
+        "emergency": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "priorities": 0,
+        "priority_ms": 0,
+        "priority_max_ms": 0
+      }
+    ],
+    "emergency_requests": [
+      {
+        "event_id": "165",
+        "event_type": "emergency_requested",
+        "session": "1",
+        "timestamp_utc_ms": "1797159153836",
+        "uptime_ms": "337912",
+        "approach": "north_south",
+        "source": "button",
+        "traffic_mode": "adaptive",
+        "signal_state": "red",
+        "phase": "yellow",
+        "red_period_id": "0",
+        "value": "1",
+        "auxiliary": "1",
+        "demand_ns": "0",
+        "demand_ew": "0",
+        "signal_covered": "",
+        "evidence_available": "false",
+        "evidence_ref": ""
+      },
+      {
+        "event_id": "166",
+        "event_type": "emergency_requested",
+        "session": "1",
+        "timestamp_utc_ms": "1797159154586",
+        "uptime_ms": "338662",
+        "approach": "north_south",
+        "source": "button",
+        "traffic_mode": "adaptive",
+        "signal_state": "red",
+        "phase": "yellow",
+        "red_period_id": "0",
+        "value": "1",
+        "auxiliary": "0",
+        "demand_ns": "0",
+        "demand_ew": "0",
+        "signal_covered": "",
+        "evidence_available": "false",
+        "evidence_ref": ""
+      },
+      {
+        "event_id": "168",
+        "event_type": "emergency_requested",
+        "session": "1",
+        "timestamp_utc_ms": "1797159155336",
+        "uptime_ms": "339412",
+        "approach": "north_south",
+        "source": "button",
+        "traffic_mode": "adaptive",
+        "signal_state": "red",
+        "phase": "all_red",
+        "red_period_id": "0",
+        "value": "1",
+        "auxiliary": "0",
+        "demand_ns": "0",
+        "demand_ew": "0",
+        "signal_covered": "",
+        "evidence_available": "false",
+        "evidence_ref": ""
+      }
+    ],
+    "priority_green": {
+      "event_id": "170",
+      "event_type": "priority_green",
+      "session": "1",
+      "timestamp_utc_ms": "1797159155636",
+      "uptime_ms": "339712",
+      "approach": "north_south",
+      "source": "controller",
+      "traffic_mode": "adaptive",
+      "signal_state": "green",
+      "phase": "green",
+      "red_period_id": "0",
+      "value": "1800",
+      "auxiliary": "0",
+      "demand_ns": "0",
+      "demand_ew": "0",
+      "signal_covered": "",
+      "evidence_available": "false",
+      "evidence_ref": ""
+    },
+    "original_export": "analytics_pre_restart_export.csv"
+  }
+}

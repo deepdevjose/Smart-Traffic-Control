@@ -1,5 +1,6 @@
 #include "diagnostics.h"
 #include "traffic_history.h"
+#include "traffic_analytics.h"
 #include "ultrasonic_passage.h"
 #include "esp_check.h"
 #include "driver/rmt_rx.h"
@@ -44,14 +45,15 @@ static void ultrasonic_task(void *ctx)
     };
     ultrasonic_result_t result = { .echo_us = -1 };
     ultrasonic_passage_t passage = {0};
+    north_south_sample_t first = {0};
 
     for (;;) {
         rmt_rx_done_event_data_t event;
         int echo = -1;
         uint64_t sample_ms = 0;
-        uint32_t red_period = 0;
+        north_south_sample_t sample = {0};
         if (rmt_receive(receiver, symbols, sizeof(symbols), &config) == ESP_OK) {
-            red_period = north_south_red_period();
+            sample = north_south_sample();
             sample_ms = esp_timer_get_time() / 1000;
             gpio_set_level(PIN_TRIG, 1);
             esp_rom_delay_us(12);
@@ -72,9 +74,19 @@ static void ultrasonic_task(void *ctx)
         } else {
             result.valid++;
         }
-        const ultrasonic_event_t detected = ultrasonic_passage_sample(&passage, echo, sample_ms, red_period);
+        const bool had_candidate = passage.near_sample;
+        const ultrasonic_event_t detected = ultrasonic_passage_sample(&passage, echo, sample_ms, sample.red_period);
+        if (!had_candidate && passage.near_sample) first = sample;
         if (detected != NO_PASSAGE) {
             traffic_history_record(passage.first_near_ms, detected == RED_LIGHT_PASSAGE);
+            const bool covered = first.signal != LIGHT_OFF && first.signal == sample.signal &&
+                first.red_period == sample.red_period;
+            if (!diagnostics_bench_mode()) analytics_emit((analytics_event_t){
+                .kind = EVENT_VEHICLE, .approach = TRAFFIC_NS, .uptime_ms = passage.first_near_ms,
+                .signal = first.signal, .phase = first.phase, .red_period = first.red_period,
+                .flags = (detected == RED_LIGHT_PASSAGE ? ANALYTICS_ON_RED : 0) |
+                    (covered ? 0 : ANALYTICS_SIGNAL_UNKNOWN),
+            });
         }
         result.present = passage.present;
         result.detections = passage.detections;

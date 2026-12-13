@@ -1,5 +1,6 @@
 #include "diagnostics.h"
 #include "traffic_history.h"
+#include "traffic_analytics.h"
 #include "vision.h"
 #include <fcntl.h>
 #include <stdio.h>
@@ -199,14 +200,60 @@ static void operate(diagnostics_result_t *result, int64_t now)
 {
     static unsigned previous_vehicles, previous_ns, previous_ew, previous_emergency;
     static int64_t buzzer_started = -800000;
+    static uint64_t phase_started_ms;
+    static bool high_demand_green;
+    static bool awaiting_priority_green;
     const unsigned vehicles = ultrasonic_result().detections;
     const unsigned ns = result->buttons[1].presses;
     const unsigned ew = result->buttons[2].presses;
     const unsigned emergency = result->buttons[0].presses;
     const bool request = emergency != previous_emergency;
+    const traffic_t before = result->traffic;
+    const uint64_t time_ms = now / 1000;
 
-    traffic_step(&result->traffic, now / 1000, (vehicles - previous_vehicles) + (ns - previous_ns),
+    traffic_step(&result->traffic, time_ms, (vehicles - previous_vehicles) + (ns - previous_ns),
                  ew - previous_ew, request);
+    const traffic_t *after = &result->traffic;
+    const unsigned simulated[] = {ns - previous_ns, ew - previous_ew};
+    for (unsigned direction = 0; direction < TRAFFIC_DIRECTIONS; direction++) {
+        if (simulated[direction]) analytics_emit((analytics_event_t){
+            .kind = EVENT_SIMULATED, .approach = direction, .uptime_ms = time_ms,
+            .signal = traffic_light(&before, direction), .phase = before.phase, .value = simulated[direction],
+        });
+    }
+    if (request) {
+        analytics_emit((analytics_event_t){
+            .kind = EVENT_EMERGENCY, .approach = TRAFFIC_NS, .uptime_ms = time_ms,
+            .signal = traffic_light(&before, TRAFFIC_NS), .phase = before.phase,
+            .value = emergency - previous_emergency, .auxiliary = !before.emergency,
+        });
+        if (!before.emergency) awaiting_priority_green = true;
+    }
+    if (before.switches != after->switches) {
+        const bool ended_green = before.phase == TRAFFIC_GREEN;
+        const traffic_direction_t approach = ended_green ? before.direction : after->direction;
+        analytics_emit((analytics_event_t){
+            .kind = EVENT_TRANSITION, .approach = approach, .uptime_ms = time_ms,
+            .signal = traffic_light(after, approach), .phase = after->phase,
+            .value = ended_green ? time_ms - phase_started_ms : 0,
+            .auxiliary = after->switches - before.switches,
+            .demand_ns = after->demand[TRAFFIC_NS], .demand_ew = after->demand[TRAFFIC_EW],
+            .flags = ended_green && high_demand_green ? ANALYTICS_HIGH_DEMAND : 0,
+        });
+        phase_started_ms = time_ms;
+        if (after->phase == TRAFFIC_GREEN) {
+            const unsigned arrivals = after->direction == TRAFFIC_NS ?
+                (vehicles - previous_vehicles) + simulated[TRAFFIC_NS] : simulated[TRAFFIC_EW];
+            high_demand_green = before.demand[after->direction] + arrivals >= ANALYTICS_HIGH_DEMAND_MIN;
+        }
+    }
+    if (awaiting_priority_green && after->emergency && traffic_light(after, TRAFFIC_NS) == LIGHT_GREEN) {
+        analytics_emit((analytics_event_t){
+            .kind = EVENT_PRIORITY_GREEN, .approach = TRAFFIC_NS, .uptime_ms = time_ms,
+            .signal = LIGHT_GREEN, .phase = TRAFFIC_GREEN, .value = after->last_priority_delay_ms,
+        });
+        awaiting_priority_green = false;
+    }
     previous_vehicles = vehicles;
     previous_ns = ns;
     previous_ew = ew;
@@ -225,12 +272,16 @@ static void operate(diagnostics_result_t *result, int64_t now)
     }
 }
 
-uint32_t north_south_red_period(void)
+north_south_sample_t north_south_sample(void)
 {
     portENTER_CRITICAL(&lock);
-    const uint32_t period = latest.ns_red_period;
+    const north_south_sample_t sample = {
+        .red_period = latest.ns_red_period,
+        .signal = latest.lamps_error == ESP_OK ? latest.light : LIGHT_OFF,
+        .phase = latest.traffic.phase,
+    };
     portEXIT_CRITICAL(&lock);
-    return period;
+    return sample;
 }
 
 static void traffic_task(void *context)
@@ -289,6 +340,7 @@ void app_main(void)
     } else {
         ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_error);
     }
+    analytics_start(boot_mode);
     result.ultrasonic_error = ultrasonic_init();
     result.tft_error = tft_init();
     atomic_store(&display_error, result.tft_error);

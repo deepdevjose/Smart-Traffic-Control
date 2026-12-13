@@ -1,5 +1,6 @@
 #include "diagnostics.h"
 #include "vision.h"
+#include "traffic_analytics.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,6 +83,7 @@ static bool frame_received(const uvc_host_frame_t *frame, void *ctx)
         latest.width = frame->vs_format.h_res;
         latest.height = frame->vs_format.v_res;
         latest.frames++;
+        latest.frames_received_total++;
         latest.bytes = frame->data_len;
         last_frame_us = now;
         portEXIT_CRITICAL(&lock);
@@ -157,7 +159,7 @@ static bool device_present(uint8_t address)
     return false;
 }
 
-static esp_err_t watch_stream(void)
+static esp_err_t watch_stream(bool *recovering)
 {
     const int64_t started_us = esp_timer_get_time();
     while (!atomic_load(&disconnected)) {
@@ -166,6 +168,11 @@ static esp_err_t watch_stream(void)
             return failure;
         }
         const camera_result_t snapshot = camera_result();
+        if (snapshot.frames && *recovering) {
+            *recovering = false;
+            analytics_emit((analytics_event_t){.kind = EVENT_UVC_RECOVERY, .approach = ANALYTICS_ALL,
+                .uptime_ms = esp_timer_get_time() / 1000});
+        }
         if (snapshot.phase == CAMERA_FAILED) {
             return snapshot.error;
         }
@@ -181,6 +188,7 @@ static void camera_task(void *ctx)
 {
     uvc_host_driver_event_data_t event;
     TickType_t retry_delay = portMAX_DELAY;
+    bool recovering = false;
     for (;;) {
         if (xQueueReceive(devices, &event, retry_delay) == pdTRUE) {
             retry_delay = pdMS_TO_TICKS(500);
@@ -193,7 +201,7 @@ static void camera_task(void *ctx)
         atomic_store(&disconnected, false);
         atomic_store(&transfer_error, ESP_OK);
         portENTER_CRITICAL(&lock);
-        latest = (camera_result_t){ .phase = CAMERA_OPENING };
+        latest = (camera_result_t){ .phase = CAMERA_OPENING, .frames_received_total = latest.frames_received_total };
         portEXIT_CRITICAL(&lock);
 
         uvc_host_stream_config_t config = {
@@ -221,7 +229,7 @@ static void camera_task(void *ctx)
             err = uvc_host_stream_start(stream);
         }
         if (err == ESP_OK) {
-            err = watch_stream();
+            err = watch_stream(&recovering);
         }
         const bool had_frames = camera_result().frames != 0;
         if (stream) {
@@ -234,9 +242,13 @@ static void camera_task(void *ctx)
         }
         clear_cached_frame();
         if (atomic_load(&disconnected) || !device_present(event.device_connected.dev_addr)) {
+            recovering |= had_frames;
             set_phase(CAMERA_WAITING, ESP_OK);
             retry_delay = portMAX_DELAY;
         } else {
+            recovering = true;
+            analytics_emit((analytics_event_t){.kind = EVENT_UVC_ERROR, .approach = ANALYTICS_ALL,
+                .uptime_ms = esp_timer_get_time() / 1000, .value = err});
             set_phase(CAMERA_FAILED, err);
             if (err == ESP_ERR_NOT_SUPPORTED) {
                 retry_delay = portMAX_DELAY;

@@ -4,6 +4,7 @@
 \usepackage[left=23mm,right=23mm,top=23mm,bottom=22mm,headsep=27pt]{geometry}
 \usepackage{amsmath,booktabs,tabularx,array,graphicx,fancyhdr,caption,listings,xcolor}
 \usepackage{tikz}
+\graphicspath{{report/figures/}{figures/}}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc,decorations.pathmorphing}
 \usepackage[hidelinks,pdfauthor={Jose Manuel Cortes Ceron},
   pdftitle={Smart Traffic Control: An ESP32-S3 Intersection Prototype}]{hyperref}
@@ -49,7 +50,7 @@ IOT214TC -- Embedded Systems\par
 {\LARGE\bfseries Smart Traffic Control\\
 An ESP32-S3 Intersection Prototype\par}
 \vspace{5mm}
-Adaptive signalling, emergency priority and concurrent UVC image processing\par
+Adaptive signalling, emergency priority and persistent traffic analytics\par
 \vspace{19mm}
 \begin{tabular}{r l}
 \textbf{Author:} & Jose Manuel Cortes Ceron \\
@@ -70,7 +71,7 @@ Adaptive signalling, emergency priority and concurrent UVC image processing\par
 
 \section*{Abstract}
 \addcontentsline{toc}{section}{Abstract}
-This report presents an ESP32-S3 prototype that counts vehicle-presence events, varies green time according to approach demand and grants emergency priority through an interlocked traffic-light state machine. An HC-SR04 measures arrivals at one physical approach, with push buttons supplying simulated arrivals and emergency requests. A TFT and a local HTTP dashboard display both signal phases. A separate UVC pipeline publishes MJPEG and prepares image regions for future perception. In a physical emergency test, the controller recorded 3,000 ms from a debounced request to priority green while acquisition and image preparation continued. Six approximately 60-second windows were used to characterise simultaneous streaming and image preparation. Active vision processed 792 frames, with a weighted mean pipeline time of 162.8 ms and zero decode errors. Both injected frame loss and a physical camera reconnection were recovered without a board reboot. The report distinguishes physical observations, host simulations and measurements taken in an isolated decoder test.
+This report presents an ESP32-S3 intersection prototype with ultrasonic presence detection, demand-based signal timing and manually requested emergency priority. One HC-SR04 observes the physical \ns{} approach. Push buttons supply simulated demand, and the TFT and HTTP dashboard show the physical \ns{} and virtual \ew{} signals. An independent UVC service streams MJPEG and displays a template-based plate reading. Possible red-light crossings are classified from the ultrasonic detection and the state of the physical signal. The analytics logger stores UTC-labelled events in LittleFS and provides interval charts and CSV export. In the restart test, all 97 rows from the earlier CSV export retained their recorded fields. The firmware logged a 1.8~s response to priority green in one analytics bench trial. An earlier paired benchmark processed 792 vision frames with zero decode errors and a weighted mean pipeline time of 162.8~ms. The report identifies the build and evidence scope of each test.
 
 \section{System Design Overview}
 \subsection{Background and problem statement}
@@ -89,14 +90,15 @@ R2 & Adjust signal timing & Demand changes the assigned green time within limits
 R3 & Local display & The TFT shows both signals, remaining time and count. The dashboard exposes the same operating state and diagnostics. \\
 R4 & Emergency passage & A manual request is accepted during \ew{} green, clearance is completed and priority \ns{} green is granted. \\
 R5 & Scenario validation & Host tests cover low/high demand and emergency sequences. Prototype tests exercise physical interaction and service recovery. \\
-E1 & Camera extension & UVC acquisition, streaming and ROI preprocessing operate beside the controller. Violation classification is outside the implemented scope. \\
+E1 & Possible violations & Two near echoes in the same \ns{} red period register a possible crossing. The camera displays a separate plate reading. \\
+E2 & Persistent analytics & Recent counts restore from NVS and detailed events restore from LittleFS. The dashboard exposes UTC-backed intervals and CSV export. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \clearpage
 \subsection{System architecture}
-The controller consumes arrival events rather than video frames. The ultrasonic and button drivers publish state or event counters. The traffic task computes updates, maintains a single authoritative phase and commands the physical lamp and buzzer. The TFT and HTTP dashboard consume snapshots of this state. The camera and vision tasks share the same ESP32-S3 but acquire and process image data in separate execution contexts. A failed camera session therefore does not become an input to signal scheduling.
+The controller consumes arrival events rather than video frames. The ultrasonic and button drivers publish state or event counters. The traffic task computes updates, maintains a single authoritative phase and commands the physical lamp and buzzer. The TFT and HTTP dashboard consume snapshots of this state. The camera and vision tasks share the same ESP32-S3 but acquire and process image data in separate execution contexts. Scheduling uses local sensor and button events throughout camera acquisition and recovery. A separate logger receives observations from the sensor, controller and camera services, then publishes historical summaries to the dashboard.
 
 \begin{figure}[h!]
 \centering
@@ -109,8 +111,10 @@ The controller consumes arrival events rather than video frames. The ultrasonic 
 \node[block,text width=28mm] (cam) at (-4.9,-1.1) {USB UVC camera\\MJPEG};
 \node[block,text width=43mm] (jpeg) at (0,-1.1) {USB host + UVC callbacks\\Latest-JPEG buffer in PSRAM};
 \node[block,text width=35mm] (web) at (5,-1.1) {Dashboard and JSON\\Separate MJPEG server};
-\node[block,text width=43mm] (vision) at (0,-2.75) {Vision task\\JPEG decode + grayscale ROI};
+\node[block,text width=43mm] (vision) at (0,-2.75) {Vision task\\JPEG decode and plate reading};
+\node[block,text width=28mm] (log) at (-4.9,-2.75) {Event logger\\NVS and LittleFS};
 \draw[flow] (sense.east) -- (ctl.west);
+\draw[flow] (sense.west) -- ++(-.36,0) |- (log.west);
 \draw[flow] (buttons.east) -- (ctl.west);
 \draw[flow] (ctl.east) -- (outputs.west);
 \draw[flow] (ctl.east) -- (tft.west);
@@ -119,8 +123,10 @@ The controller consumes arrival events rather than video frames. The ultrasonic 
 \draw[flow] (jpeg) -- (web);
 \draw[flow] (jpeg) -- (vision);
 \draw[flow] (vision.east) -| (web.south);
+\draw[flow] (ctl.south west) -- ++(-.45,-.35) -| (-3.18,-2.75) -- (log.east);
+\draw[flow] (log.south) -- ++(0,-.55) -| ([xshift=9mm]web.south);
 \end{tikzpicture}
-\caption{Prototype data and control paths. The vision path publishes metrics and the camera path publishes video. The traffic task owns the GPIO signal outputs.}
+\caption{Prototype data paths. The traffic task owns the signal outputs. The logger records sensor and controller events, and the camera service supplies video and plate observations.}
 \label{fig:architecture}
 \end{figure}
 
@@ -131,7 +137,7 @@ The controller consumes arrival events rather than video frames. The ultrasonic 
 
 \textbf{Independent work queues.} Ranging, vision and display have different service times. Short messages and latest-value snapshots keep their waiting times out of the control task. Video back-pressure may reduce video throughput, so it is handled in a dedicated HTTP server.
 
-\textbf{Scope.} This is a bench demonstrator, with one measured approach and one physical signal head. The demonstration does not establish sensing accuracy for real vehicles, street-scale throughput, electrical compliance or suitability for public-road use. Image capture and preprocessing are implemented, while model inference and violation detection are future work.
+\textbf{Scope.} The evidence covers a bench demonstrator with one physical measurement point and one physical signal head. A possible crossing is a presence event in the configured \ns{} detection zone during a red period. The estimator's validity depends on the sensor placement, and physical throughput and field accuracy require a separately annotated passage test. The live video overlay uses lightweight template recognition for demonstration plates.
 
 \clearpage
 \section{Hardware System Design}
@@ -220,14 +226,14 @@ The ECHO divider protects the logic input from the nominal 5 V module output. It
 \clearpage
 \section{Software System Design}
 \subsection{Startup and program flow}
-The firmware initially configures the lamp module and requests red when initialisation succeeds. It samples the approach buttons to select the operating mode. Holding E--W alone selects fixed mode. Holding both directions selects bench mode. Releasing both at boot selects adaptive mode. The application starts the local control and display functions and then initialises vision, USB hosting and HTTP. In bench mode the high-level signal tests execute diagnostic patterns, while normal operation owns the actual signal state machine.
+The firmware initially configures the lamp module and requests red when initialisation succeeds. It samples the approach buttons to select the operating mode. Holding E--W alone selects fixed mode. Holding both directions selects bench mode. Releasing both at boot selects adaptive mode. The application loads the NVS traffic checkpoint and starts the analytics logger. It then starts local detection, control and display, followed by vision, USB hosting and HTTP. In bench mode the high-level signal tests execute diagnostic patterns, while normal operation owns the actual signal state machine.
 
 \begin{figure}[h!]
 \centering
 \begin{tikzpicture}[node distance=6mm]
 \node[block,text width=76mm] (boot) {Boot: initialise GPIO, request red, sample mode buttons};
-\node[block,below=of boot,text width=76mm] (init) {Initialise sensor, TFT and controller state};
-\node[block,below=of init,text width=76mm] (start) {Start traffic/display tasks and supporting UVC, vision and HTTP services};
+\node[block,below=of boot,text width=76mm] (init) {Load NVS checkpoint and start logger, sensor and TFT};
+\node[block,below=of init,text width=76mm] (start) {Start traffic and display tasks, vision, UVC and HTTP services};
 \node[block,below=of start,text width=76mm] (sample) {Traffic loop: sample buttons and read latest sensor count};
 \node[draw,diamond,aspect=3.2,below=of sample,inner sep=2pt,font=\small] (mode) {Bench mode?};
 \node[block,below left=8mm and 4mm of mode,text width=40mm] (test) {Run diagnostic step};
@@ -287,7 +293,7 @@ if phase deadline is due:
 
 For each start of normal adaptive green, the selected approach uses
 \[
-T_{\mathrm{green}}=\min\{15,,5+2d\}\ \mathrm{s},
+T_{\mathrm{green}}=\min\{15,\,5+2d\}\ \mathrm{s},
 \]
 where \(d\) is the pending arrival count. The opposite approach keeps collecting new demand. A fixed-mode normal green is 10 s. The controller alternates approaches under ordinary operation, including when demand on one side is zero. The adaptive rule adjusts the length of a turn while retaining that alternation.
 
@@ -304,11 +310,12 @@ ESP-IDF FreeRTOS supports independent ready and blocked tasks on the ESP32-S3 \c
 \toprule Task or context & Priority & Wake-up or interface & Responsibility \\ \midrule
 \code{traffic\_task} & 6 & Nominal 10 ms loop delay & Reads button and arrival deltas, advances FSM, applies outputs and publishes state. \\
 RMT completion ISR & ISR & Completed RX transaction & Copies the driver event to a length-one queue and wakes the consumer if required. \\
-\code{ultrasonic} & 5 & RMT queue / timeout & Validates echo pulse, applies hysteresis, updates sensor snapshot. \\
+\code{ultrasonic} & 5 & RMT queue / timeout & Validates echoes, classifies arrivals and queues crossing observations. \\
 UVC driver / USB host & 5 & Native USB events & Negotiates, receives frames, signals disconnection and returns frame buffers to the driver. \\
 \code{camera\_test} & 4 & Device queue / watchdog & Opens or closes a session and retries after missing frames or transfer errors. \\
 \code{traffic\_tft} & 3 & 100 ms update checks & Copies the latest traffic state and renders only when relevant values change. \\
-\code{vision\_task} & 2 & Coalescing task notification & Copies latest JPEG to private PSRAM, decodes and prepares a grayscale crop. \\
+\code{vision\_task} & 2 & Coalescing task notification & Decodes JPEGs, prepares a grayscale crop and reads demonstration plates. \\
+Flash workers & 2 & Periodic batch cycles & Commit the NVS snapshot and append analytics records to LittleFS. \\
 HTTP services & Library configuration & Separate dashboard and video sockets & Serves snapshots and bench controls on port 80 and MJPEG on port 81. \\
 \bottomrule
 \end{tabularx}
@@ -316,9 +323,39 @@ HTTP services & Library configuration & Separate dashboard and video sockets & S
 
 The UVC callback updates the latest JPEG using a nonblocking attempt to acquire the buffer lock. It stores bytes in PSRAM before returning the frame to the driver. When a new frame is available it sets a notification bit. Multiple sets can coalesce while the consumer is busy. The consumer copies the newest available JPEG under the same lock, then releases it before decoding. This keeps the decoder, ROI resizing and network writes outside the capture callback \cite{tasknotify,uvcdriver}.
 
-The latest-frame design favours freshness and bounded memory. It can discard intermediate frames, which is acceptable for the current diagnostic and preprocessing functions. It would need additional timestamp/identity design if later processing must associate one detection with a precise crossing time.
+The latest-frame design favours freshness and bounded memory by discarding intermediate frames when needed. Camera observations carry frame uptime. Ultrasonic arrival records carry the first qualifying echo time and the sampled signal state. The crossing journal consumes only the latter stream.
 
 Camera faults are confined to the USB service path. When a session has received images, the watchdog treats roughly 3 s without a valid image as a failure. Before the first image it allows up to 5 s. The session closes and is reopened with spaced retries if the camera remains enumerated. After a physical disconnection it instead waits for a new device event. The traffic task continues to read its normal sensing sources while the camera service recovers.
+
+\clearpage
+\subsection{Persistent records and traffic analytics}
+\label{sec:analytics-design}
+The sonar task produces a vehicle record after the presence filter confirms an arrival. A possible red-light crossing requires the first and second near echoes to share a nonzero red-period identifier. The logger expands a qualifying arrival into a physical detection and a possible violation with the same uptime and approach. The camera displays a best-effort plate reading beside the live stream. Violation records can be reviewed without a detected plate.
+
+\begin{table}[h!]
+\centering\small
+\caption{Storage roles in the current firmware and their recovery behaviour.}
+\begin{tabularx}{\textwidth}{@{}p{26mm}p{41mm}Y@{}}
+\toprule Storage & Layout & Purpose and recovery \\ \midrule
+Internal RAM & 128-slot analytics queue & Producers enqueue observations without waiting for flash. Queue overflow is counted. The logger writes a batch about every 5 s. \\
+PSRAM & External image workspace & JPEG and decoded image buffers are sized independently of the event stream. Buffers are recreated at boot. \\
+NVS flash & 24 KiB at \code{0x9000} & Versioned 272 B snapshot includes both totals and the latest eight entries of each class. Changes are checked every 15 s \cite{nvs}. \\
+LittleFS flash & 6 MiB at \code{0xA00000} & Two rotating 2 MiB journal segments hold detailed records. A checkpoint stores aggregates and the last applied event identifier. Startup replays the journal tail \cite{littlefs}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Event records contain a session identifier, sequence identifier, uptime, approach and source. They also contain operating mode, signal state and fields for controller timing or demand. The browser supplies one UTC anchor per boot. The logger adds the offset to the event's monotonic time, and the browser renders that UTC value in its local time zone. Earlier observations in the same session are retained with uptime and excluded from wall-clock bins. Signal deadlines continue to use ESP Timer \cite{esptimer}.
+
+The aggregate model keeps up to seven days of 15-minute bins. The view groups those bins by hour or day. The possible-violation rate for a selected period is
+\[
+ r_{\mathrm{red}} =
+ \frac{N_{\mathrm{possible\ red\ crossings}}}{N_{\mathrm{physical\ detections\ with\ known\ signal}}}
+ \times 100\%.
+\]
+Both counts use the physical \ns{} detection stream in the same interval. A zero denominator leaves the rate unavailable. Simulated button arrivals are reported separately by approach. The controller view distinguishes completed green durations, demand snapshots at phase changes, and the response time of an accepted emergency request. The CSV export contains the retained raw journal, with evidence fields empty for bench crossing records.
+
+The normal boot path mounts the journal without formatting a populated region. During bring-up, the initially proposed region contained older bytes and the mount was rejected. Moving the journal to a verified erased region kept the existing NVS location intact. Successful commits survive a restart. Events still waiting in RAM can be lost on power removal.
 
 \clearpage
 \section{Key Code Analysis}
@@ -344,30 +381,23 @@ For a measured echo duration \(t_\mu\) in microseconds, the firmware uses 343 m/
 \]
 At 1 MHz, an RMT tick corresponds to approximately 0.017 cm of ideal time-of-flight resolution. This calculation describes timer quantisation. Beam shape, reflections, target angle and the assumed speed of sound can dominate practical ranging error.
 
-\begin{lstlisting}[language=C,label={lst:presence},caption={Presence hysteresis and one count per entry.}]
-if (!result.present) {
-    consecutive_near =
-        echo >= 0 && echo <= ENTER_ECHO_US ? consecutive_near + 1 : 0;
-    if (consecutive_near >= 2) {
-        result.present = true;
-        result.detections++;
-        consecutive_far = 0;
-    }
-} else {
-    consecutive_far =
-        echo < 0 || echo >= EXIT_ECHO_US ? consecutive_far + 1 : 0;
-    if (consecutive_far >= 3) {
-        result.present = false;
-        consecutive_near = 0;
-    }
+\begin{lstlisting}[language=C,label={lst:presence},caption={Arrival confirmation and red-state association in the sonar task.}]
+const ultrasonic_event_t detected =
+    ultrasonic_passage_sample(&passage, echo, sample_ms,
+                              sample.red_period);
+if (detected != NO_PASSAGE) {
+    traffic_history_record(passage.first_near_ms,
+                           detected == RED_LIGHT_PASSAGE);
+    /* In normal mode a nonblocking enqueue also records
+       the first echo's signal state for analytics. */
 }
 \end{lstlisting}
 
-The entry and release thresholds are 1,166 and 1,458~\(\mu\)s. Three missed or far samples rearm the detector, so prolonged echo loss may clear a target that remains in the beam. Closely spaced targets may merge into one event. A controlled passage test would quantify both effects.
+The filter confirms entry after two nearby echoes. It requires three far or missing readings to release a present target. The 1,166 and 1,458~\(\mu\)s thresholds correspond to approximately 20 and 25 cm at the nominal sound speed. Prolonged echo loss can split one physical presentation into several detected events, while closely spaced targets can merge. Crossing classification uses the sampled physical red period at both qualifying echoes. A signal change during confirmation leaves the arrival available for volume counts. Its signal coverage is marked incomplete for the rate denominator.
 
 \clearpage
 \subsection{Duration calculation and emergency state changes}
-The green duration comes from an accumulated event count, with upper and lower bounds applied before converting from counts to milliseconds. A pending demand value above five reaches the green limit and cannot extend the normal phase indefinitely. Fixed mode uses the same FSM and clearance sequence, which makes it a useful baseline for a comparison.
+The green duration comes from an accumulated event count, with upper and lower bounds applied before converting from counts to milliseconds. A pending demand of five or more reaches the green limit and cannot extend the normal phase indefinitely. Fixed mode uses the same FSM and clearance sequence, which makes it a useful baseline for a comparison.
 
 \begin{lstlisting}[language=C,label={lst:duration},caption={Green time selection at the start of an approach's turn, excerpt from the FSM.}]
 const uint32_t demand = traffic->demand[traffic->direction];
@@ -415,7 +445,8 @@ if (!atomic_load(&enabled)) {
 }
 const uint32_t previous = last_sequence;
 const int64_t started = esp_timer_get_time();
-const size_t size = camera_copy_jpeg(jpeg, &last_sequence);
+uint64_t frame_ms;
+const size_t size = camera_copy_jpeg(jpeg, &last_sequence, &frame_ms);
 const int64_t copied_at = esp_timer_get_time();
 if (!size) {
     continue;
@@ -425,7 +456,7 @@ if (previous) {
 }
 \end{lstlisting}
 
-The decoder receives one 480 by 320 JPEG in the observed mode and generates 120 by 80 RGB888 at quarter scale. A lower-centre crop excludes the top third and one eighth from each side. The crop is resized to fit inside a 96 by 96 grayscale input with padding. This keeps the crop geometry approximately proportional at integer pixel dimensions. The luminance mean measures image content for diagnostics. The firmware records separate time accumulators for JPEG copy, decode and ROI preparation. \code{inference\_us} is \code{null} because an inference model has not been integrated.
+The decoder receives a 480 by 320 JPEG in the observed mode. Quarter-scale decoding produces 120 by 80 RGB888. When the plate reading is incomplete, the current build can select half scale for a later frame within its buffer budget. A lower-centre crop excludes the top third and one eighth from each side. The crop is resized to fit inside a 96 by 96 grayscale input with padding. This keeps the crop geometry approximately proportional at integer pixel dimensions. The luminance mean measures image content for diagnostics. The firmware records time for JPEG copy, decode, ROI preparation and plate processing. Border and glyph templates support the printed plate, with a luminance-based path for the handwritten card. \code{inference\_us} is \code{null} because an inference model has not been integrated.
 
 \begin{table}[h!]
 \centering\small
@@ -434,7 +465,7 @@ The decoder receives one 480 by 320 JPEG in the observed mode and generates 120 
 \toprule Allocation & Capacity & Location & Lifetime or purpose \\ \midrule
 Latest JPEG & 256 KiB & PSRAM & Persistent frame-publication buffer. \\
 Vision JPEG copy & 256 KiB & PSRAM & Persistent, private decode input. \\
-Decoded RGB buffer & 64 KiB & PSRAM & Persistent. A 120 by 80 RGB888 frame uses 28,800 bytes. \\
+Decoded RGB buffer & 128 KiB & PSRAM & Persistent. A 240 by 160 RGB888 frame uses 115,200 bytes. \\
 Grayscale input & 9,216 B & PSRAM & Persistent 96 by 96 crop with padding. \\
 JPEG scratch & 8 KiB & Internal RAM & Preallocated decoder work area. \\
 HTTP stream buffer & 256 KiB & PSRAM & Private buffer allocated for the streaming client. \\
@@ -465,11 +496,12 @@ T06 & UVC frame starvation & Bench firmware suppresses frames for 4.5 s & Watchd
 T07 & UVC physical reconnect & Unplug camera only, then reconnect it & MJPEG frames resumed without a board reboot. The phase counter advanced. \\
 T08 & Streaming under vision load & Three paired 60 s windows on one ESP32 and one viewer & 792 prepared frames and zero decode errors in active windows. \\
 T09 & Isolated JPEG decoding & Same synthetic JPEG, three decoder/scale combinations & 24 successful decodes per case. Speed and luminance fidelity differed. \\
+T10 & Traffic record persistence & Wait for a flash checkpoint, restart and re-export & NVS restored the snapshot. Earlier LittleFS export fields matched their restored entries. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-Tests T05 and T07 were rechecked after a clean ESP-IDF 6.1.1 build of \code{v0.2-vision-baseline}. Fault injection was disabled on that image. Telemetry was sampled through the operating HTTP server while streaming. Recorded timestamps and counts are in the repository's validation snapshot \cite{project}. The subsequent English-label update affects displayed strings and font glyphs. The controller algorithms in this report describe the tagged firmware.
+Tests T05 and T07 were rechecked on a clean ESP-IDF 6.1.1 build of the \code{v0.2-vision-baseline} tag with fault injection disabled. The baseline validation snapshot records the measurements \cite{project}. T10 covers the later firmware with the analytics journal. Section~\ref{sec:analytics-tests} identifies its separate dataset and scope.
 
 \subsection{Timing and accuracy metrics}
 The reported phase scheduling error is the task's elapsed time beyond an already scheduled deadline. It can be much smaller than the emergency request-to-green interval, which includes explicitly timed yellow and all-red phases. Similarly, a valid ultrasonic echo is a usable ranging sample. It cannot establish that a real vehicle was correctly counted. The report uses physical echo validity as an availability measure and the host replay's known arrival counts as the denominator for simulated completion.
@@ -569,7 +601,7 @@ These are deterministic, idealised arrival and service patterns. The simulated p
 
 \clearpage
 \subsection{Concurrent MJPEG and image preprocessing}
-The benchmark used one ESP32-S3 with one streaming client. Each pair comprised a roughly 60 s vision-paused window and a roughly 60 s vision-active window. The order alternated between pairs. It kept the UVC camera and MJPEG server active in both conditions. With vision paused its buffers remained allocated, so this comparison concerns processing load rather than the memory cost of adding the feature. MJPEG throughput is the difference in completed HTTP sends divided by the measured window length \cite{rawbenchmark}.
+The earlier preprocessing benchmark used one ESP32-S3 with one streaming client. It predates the plate reader and analytics journal in the current build. Each pair comprised a roughly 60 s vision-paused window and a roughly 60 s vision-active window. The order alternated between pairs. It kept the UVC camera and MJPEG server active in both conditions. With vision paused its buffers remained allocated, so this comparison concerns processing load rather than the memory cost of adding the feature. MJPEG throughput is the difference in completed HTTP sends divided by the measured window length \cite{rawbenchmark}.
 
 \begin{table}[h!]
 \centering\small
@@ -621,7 +653,7 @@ The decoder microbenchmark runs as an independent ESP-IDF application without co
 \end{tabularx}
 \end{table}
 
-The alternative decoder was approximately 4.9 times faster on this input at the same output dimensions. Its minimum free internal RAM was 362,615 bytes compared with 377,195 bytes for the quarter-scale baseline, a difference of 14,580 bytes (about 14.2 KiB). The smaller-output \code{esp\_jpeg} case was about 2.0 times faster than its quarter-scale run. Both faster cases produced lower luminance fidelity relative to the selected reference. One synthetic frame and a pixel error metric cannot predict detection accuracy. The production firmware therefore retains \code{esp\_jpeg} at quarter scale. A future integration comparison should repeat the timing on representative camera scenes and under concurrent UVC/MJPEG load.
+The alternative decoder was approximately 4.9 times faster on this input at the same output dimensions. Its minimum free internal RAM was 362,615 bytes compared with 377,195 bytes for the quarter-scale baseline, a difference of 14,580 bytes (about 14.2 KiB). The smaller-output \code{esp\_jpeg} case was about 2.0 times faster than its quarter-scale run. Both faster cases produced lower luminance fidelity relative to the selected reference. One synthetic frame and a pixel error metric cannot predict detection accuracy. The production firmware retains \code{esp\_jpeg}. Quarter scale remains the normal path, with periodic half-scale frames for the template reader when more detail is required. A future integration comparison should repeat the timing on representative camera scenes and under concurrent UVC/MJPEG load.
 
 \begin{table}[h!]
 \centering\small
@@ -635,6 +667,34 @@ Physical removal & Camera unplugged and reconnected while the board stayed power
 \end{table}
 
 After the injected failure the bench build was removed and a clean normal firmware with the injection option explicitly off was flashed. The test establishes two fault recovery observations. It does not provide a reliability estimate over repeated hot-plug cycles or a GPIO timing trace during the camera outage.
+
+\clearpage
+\subsection{Persistence and analytics validation}
+\label{sec:analytics-tests}
+The HC-SR04 detected hand-presented targets during red and green. After the NVS checkpoint completed, the board was restarted and both history lists were compared. A second test compared CSV records by identifier and original field across a firmware update and restart. The archived export and validation summary document both checks \cite{analyticsdata}.
+
+\begin{table}[h!]
+\centering\small
+\caption{Observed behaviour of the storage and current analytics build.}
+\label{tab:analytics-validation}
+\begin{tabularx}{\textwidth}{@{}p{35mm} Y@{}}
+\toprule Check & Bench result \\ \midrule
+NVS checkpoint & The 272 B payload restored 7 physical detections and 2 possible red-light crossings. Both lists matched their pre-restart entries. \\
+LittleFS journal & All 97 records of the earlier CSV export matched by identifier on the original fields after restart. The archived post-restart export contains 370 event records. \\
+Coverage rule & The later analytics snapshot reports 29 physical detections with known signal state and 12 possible violations. Each of the 12 matches a physical detection by session, approach, source and uptime. \\
+Emergency response & Three request events were recorded while \ns{} was red. One accepted request reached priority green in 1.8 s according to firmware telemetry. The CSV records request and response separately. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The totals describe detections during repeated target presentations at one bench sensing zone. A physical comparison of timing policies requires a labelled trial for each mode. Figure~\ref{fig:analytics-dashboard} shows the chart layout with an illustrative rate of $100\times12/248=4.84\%$.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=.96\linewidth,height=.43\textheight,keepaspectratio]{analytics-dashboard.png}
+\caption{Traffic Analytics in Illustrative mode. The example contains 248 detections and 12 possible violations. Live data uses records recovered from the ESP32 journal. The views display volume, possible violations, interval frequency and cumulative frequency.}
+\label{fig:analytics-dashboard}
+\end{figure}
 
 \clearpage
 \section{Embedded OS Evaluation}
@@ -672,16 +732,16 @@ USB, Wi-Fi, interrupt activity and shared memory also affect timing. The measure
 \clearpage
 \section{Conclusion and Outlook}
 \subsection{Experimental achievements}
-The project implemented a local ESP32-S3 traffic prototype with ultrasonic event counting, adaptive and fixed phase durations, emergency priority, a TFT display and a local HTTP dashboard. The physical lamp and virtual opposing indication are derived from one state machine. Host replay exercised the low- and high-demand cases and the emergency transitions. The high-demand trace completed 60 arrivals with adaptive timing versus 52 with fixed timing under identical simulated arrivals and queue discharge assumptions.
+The ESP32-S3 prototype counts \ns{} arrivals, adjusts green durations, coordinates a physical and a virtual signal, and grants emergency priority. The high-contrast TFT displays both signals and remaining phase time. In the defined high-demand host trace, adaptive timing completed 60 arrivals and fixed timing completed 52 under identical inputs and queue service assumptions.
 
-The physical validation showed the normal controller continuing during camera activity. A priority request during \ew{} green reached \ns{} green in 3,000 ms in the retained telemetry. Camera recovery succeeded after injected frame starvation and after unplugging and reconnecting the physical camera. The vision workload had a measured decode-dominated cost, but the three paired windows did not show lower MJPEG throughput with preprocessing active. That conclusion applies to the tested single bench setup.
+The deployed dashboard presents the live camera and separate plate overlay, the possible crossing history, and persistent analytics. The ultrasonic recording path correctly paired all 12 possible red-light records in the archived trial with their physical detections. NVS and LittleFS recovered recorded data after restart. The earlier UVC tests also recovered after deliberate frame starvation and a physical reconnection. The six-window benchmark characterised concurrent preprocessing on the earlier build, which supplies a baseline for a future run with OCR and logging enabled.
 
 \subsection{Limitations and next experiments}
-A single ultrasonic location cannot identify vehicle direction, separate two targets in close succession or independently label a rejected echo. The opposing approach currently has simulated demand. A useful next step is a second physical measurement point and an annotated sequence of target passages with timestamps. Measuring agreement against that sequence would support calculation of false and missed events. A logic analyser on the emergency input and the lamp output could independently establish GPIO transition timing.
+The single ultrasonic zone measures occupancy entries at a configured location. Direction, multi-vehicle separation and completed intersection passages require additional sensing or annotated ground truth. A timestamped passage sequence can quantify false and missed counts. A logic analyser on the emergency input and lamp outputs would independently validate the application-level request-to-green measurements.
 
-The JPEG study identified an attractive decode speed alternative together with an image-fidelity and internal-memory trade-off. Evaluation on representative camera scenes under combined UVC, HTTP and control load would be needed before replacing the production decoder. A small quantised occupancy classifier is a possible later experiment. Its timing, memory and accuracy would need to be measured before its outputs were considered for traffic demand estimation.
+The analytics report shows observed intervals and separates real and simulated arrivals. The bench run supports verification of aggregation and recovery. Estimating routine peak hours requires repeated observations with stated coverage. A controlled experiment should replay the same arrivals in fixed and adaptive modes while measuring completed passages and waiting times. Camera evidence for crossings and street-scale plate accuracy remain future evaluation topics.
 
-If several model intersections were added, coordination could exchange observations and proposed demand across a local network, while each intersection retained its own clearance and conflict rules. External logging could archive bench data and support comparisons over longer runs. The control task would still need to operate with local sensing when remote communication is unavailable.
+Flash batching trades write frequency against the interval of records at risk during power removal. A controlled timing test could check whether journal writes affect the maximum GPIO switching delay. If the prototype is extended to multiple junctions, each controller should retain local clearance rules while exchanging time-stamped observations.
 
 \section{Video Link}
 \label{sec:video}
@@ -691,7 +751,7 @@ If several model intersections were added, coordination could exchange observati
 \href{\demovideo}{Open the CW2 demonstration video.}
 \fi
 
-The demonstration sequence covers hardware connections, the ultrasonic count and TFT, fixed and adaptive timing, physical emergency priority, concurrent camera streaming and recovery after camera reconnection. The report's test tables provide the matching identifiers and observations.
+The demonstration sequence covers hardware connections, the ultrasonic count and TFT, fixed and adaptive timing, physical emergency priority, concurrent camera streaming, restoration of the traffic history after restart, and CSV export. The report's test tables provide the matching identifiers and observations.
 
 \clearpage
 \phantomsection
@@ -726,6 +786,18 @@ Smart Traffic Control project, \textit{ESP32-S3 JPEG Decoder Microbenchmark}, fi
 
 \bibitem{newjpeg}
 Espressif Systems, \textit{ESP\_NEW\_JPEG: Espressif JPEG Encoder and Decoder}, component version 1.0.2. \href{https://components.espressif.com/components/espressif/esp_new_jpeg/versions/1.0.2/readme}{ESP Component Registry}.
+
+\bibitem{nvs}
+Espressif Systems, \textit{Non-Volatile Storage Library}, ESP-IDF Programming Guide v6.1. \href{https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/storage/nvs_flash.html}{Online guide}.
+
+\bibitem{littlefs}
+Joltwallet, \textit{LittleFS for ESP-IDF}, component version 1.23.4. \href{https://github.com/joltwallet/esp_littlefs}{Project documentation}.
+
+\bibitem{esptimer}
+Espressif Systems, \textit{ESP Timer (High Resolution Timer)}, ESP-IDF Programming Guide v6.1. \href{https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/system/esp_timer.html}{Online guide}.
+
+\bibitem{analyticsdata}
+Smart Traffic Control project, \textit{Analytics Restart Validation and Bench CSV Export}, 13 December 2026. Companion files \code{analytics\_validation.json} and \code{analytics\_restart\_export.csv} in the report directory.
 
 \bibitem{rtthread}
 RT-Thread, \textit{Thread Management}, RT-Thread Programming Manual. \href{https://www.rt-thread.io/document/site/programming-manual/thread/thread/}{Online documentation}.

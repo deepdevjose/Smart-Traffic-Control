@@ -12,7 +12,7 @@
   --nav:#102536;
   --ink:#162c3c;
   --muted:#4e6473;
-  --canvas:#edf2f5;
+  --canvas:#f5f6f7;
   --surface:#fff;
   --border:#d6e0e5;
   --accent:#086b5b;
@@ -143,6 +143,34 @@ main{padding-block:26px 40px}
   .row>button{grid-column:2;grid-row:1}
   .violation-table td,.violation-table th{padding-inline:10px}
 }
+.analytics-actions,.analytics-section-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.analytics-actions a{text-decoration:none}
+.page-heading .analytics-session{font-size:.8rem;margin:0 0 4px}
+.analytics-status{margin:0 0 16px;min-height:1.25em}
+.analytics-source{display:flex;padding:3px;background:var(--surface);border:1px solid var(--border);border-radius:7px}
+.analytics-source button{background:transparent;border:0;color:var(--muted);padding:5px 10px;border-radius:4px;font-size:.83rem}
+.analytics-source button[aria-pressed="true"]{background:#e1f0eb;color:var(--accent);font-weight:700}
+.analytics-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.analytics-kpi{padding:14px 16px;min-height:106px}
+.analytics-kpi span,.analytics-kpi small{display:block;font-size:.82rem;color:var(--muted)}
+.analytics-kpi strong{display:block;font-size:clamp(1.55rem,3.3vw,2.55rem);letter-spacing:-.04em;
+  line-height:1.1;margin:7px 0;font-variant-numeric:tabular-nums}
+.analytics-section{margin-bottom:14px;overflow:hidden}
+.analytics-section-head{justify-content:space-between;margin-bottom:10px}
+.analytics-section-head select{font:inherit;background:var(--surface);color:var(--ink);
+  border:1px solid var(--border);padding:5px 9px;border-radius:5px;font-size:.87rem}
+.analytics-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.analytics-plot{margin:0;padding:14px 12px 7px;overflow:hidden}
+.analytics-plot figcaption{padding-inline:5px}
+.analytics-plot figcaption p{font-size:.79rem;color:var(--muted);min-height:1.5em}
+.analytics-svg{display:block;width:100%;height:auto;overflow:visible}
+.analytics-svg .plot-grid{stroke:var(--border);stroke-dasharray:3 4}
+.analytics-svg .plot-axis{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.analytics-svg .plot-target:focus{outline:none;stroke:var(--accent);stroke-width:1;fill:#086b5b0d}
+.analytics-detail{padding:6px 16px 13px}
+.analytics-table{min-width:435px}
+@media(max-width:790px){.analytics-plots{grid-template-columns:1fr}}
+@media(max-width:640px){.analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -151,6 +179,7 @@ main{padding-block:26px 40px}
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Smart Traffic</div>
     <nav class="tabs" role="tablist" aria-label="Dashboard">
       <button class="tab" type="button" role="tab" id="overview-tab" aria-controls="overview-panel" aria-selected="true">Overview</button>
+      <button class="tab" type="button" role="tab" id="analytics-tab" aria-controls="analytics-panel" aria-selected="false" tabindex="-1">Analytics</button>
       <button class="tab" type="button" role="tab" id="diagnostics-tab" aria-controls="diagnostics-panel" aria-selected="false" tabindex="-1">Diagnostics</button>
     </nav>
     <p class="connection" id="connection" role="status">Connecting</p>
@@ -228,6 +257,61 @@ main{padding-block:26px 40px}
       </table>
     </div>
   </details>
+</div>
+<div id="analytics-panel" role="tabpanel" aria-labelledby="analytics-tab" hidden>
+  <div class="page-heading">
+    <div><p class="analytics-session">Monitoring session</p><h1>Traffic Analytics</h1></div>
+    <div class="analytics-actions">
+      <div class="analytics-source" aria-label="Data source">
+        <button id="analytics-live" type="button" aria-pressed="true">Live data</button>
+        <button id="analytics-example" type="button" aria-pressed="false">Illustrative</button>
+      </div>
+      <a class="action" id="analytics-export" href="/api/analytics?view=csv" download="traffic-events.csv">Export events CSV</a>
+    </div>
+  </div>
+  <p class="detail analytics-status" id="analytics-status" role="status">Loading the event log.</p>
+  <div class="analytics-kpis" aria-label="Traffic summary">
+    <div class="panel analytics-kpi"><span>Vehicles detected</span><strong id="analytics-vehicles">—</strong><small id="analytics-vehicles-note">Physical N–S detections</small></div>
+    <div class="panel analytics-kpi"><span>Possible violations</span><strong id="analytics-crossings">—</strong><small id="analytics-crossings-note">N–S red-light crossings</small></div>
+    <div class="panel analytics-kpi"><span>Violation rate</span><strong id="analytics-rate">—</strong><small id="analytics-covered"></small></div>
+    <div class="panel analytics-kpi"><span>Peak traffic period</span><strong id="analytics-peak">—</strong><small id="analytics-peak-note">Highest observed hour</small></div>
+  </div>
+  <section class="analytics-section" aria-labelledby="analytics-volume-title">
+    <div class="analytics-section-head">
+      <div><h2 id="analytics-volume-title">North–South traffic</h2><p class="detail" id="analytics-chart-source">Physical detections from the HC-SR04</p></div>
+      <label class="detail">Group by
+        <select id="analytics-period"><option value="quarter">15 minutes</option><option value="hour" selected>Hour</option><option value="day">Day</option></select>
+      </label>
+    </div>
+    <div class="analytics-plots">
+      <figure class="panel analytics-plot"><figcaption><h3 id="plot-volume-title">Vehicle volume by hour</h3><p class="analytics-chart-note">Physical detections</p></figcaption><div id="plot-volume"></div></figure>
+      <figure class="panel analytics-plot"><figcaption><h3 id="plot-red-title">Possible violations by hour</h3><p class="analytics-chart-note">Red-light crossings</p></figcaption><div id="plot-red"></div></figure>
+      <figure class="panel analytics-plot"><figcaption><h3>Vehicle frequency</h3><p class="analytics-chart-note">Intervals grouped by vehicle count</p></figcaption><div id="plot-frequency"></div></figure>
+      <figure class="panel analytics-plot"><figcaption><h3>Cumulative frequency</h3><p class="analytics-chart-note">Share of intervals at or below each count</p></figcaption><div id="plot-cumulative"></div></figure>
+    </div>
+    <p class="detail analytics-detail" id="analytics-point" aria-live="polite"></p>
+    <p class="detail analytics-detail" id="analytics-comparison"></p>
+  </section>
+  <div id="analytics-live-details">
+  <section class="panel analytics-section" aria-labelledby="analytics-control-title">
+    <div class="panel-head"><div><h2 id="analytics-control-title">Controller and emergency requests</h2><p>Simulated arrivals are reported separately from physical detections.</p></div></div>
+    <div class="table-scroll"><table class="violation-table analytics-table">
+      <thead><tr><th scope="col">Metric</th><th scope="col">Adaptive</th><th scope="col">Fixed</th></tr></thead>
+      <tbody id="analytics-modes"></tbody>
+    </table></div>
+  </section>
+  <section class="panel analytics-section" aria-labelledby="analytics-reliability-title">
+    <div class="panel-head"><h2 id="analytics-reliability-title">Measurement reliability</h2></div>
+    <p class="detail analytics-detail" id="analytics-reliability">Waiting for a reliability sample.</p>
+  </section>
+  <section class="panel analytics-section" aria-labelledby="analytics-events-title">
+    <div class="panel-head"><h2 id="analytics-events-title">Recent events</h2></div>
+    <div class="table-scroll"><table class="violation-table analytics-table">
+      <thead><tr><th scope="col">ID</th><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Approach</th><th scope="col">Signal</th><th scope="col">Evidence</th></tr></thead>
+      <tbody id="analytics-events"></tbody>
+    </table></div>
+  </section>
+  </div>
 </div>
 <div id="diagnostics-panel" role="tabpanel" aria-labelledby="diagnostics-tab" hidden>
   <div class="page-heading">
@@ -381,7 +465,7 @@ byId('camera-toggle').addEventListener('click', () => {
   syncVideo();
 });
 
-const tabs = ['overview-tab', 'diagnostics-tab'].map(byId);
+const tabs = ['overview-tab', 'analytics-tab', 'diagnostics-tab'].map(byId);
 function showTab(index, moveFocus) {
   tabs.forEach((tab, position) => {
     const selected = index === position;
@@ -584,5 +668,6 @@ async function refreshViolations() {
 refresh();
 refreshViolations();
 </script>
+<script src="/analytics.js" defer></script>
 </body>
 </html>
