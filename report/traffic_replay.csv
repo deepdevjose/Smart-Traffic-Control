@@ -1,0 +1,5 @@
+scenario,mode,ns_arrivals,ew_arrivals,ns_served,ew_served,ns_pending,ew_pending,mean_served_delay_s
+low_balanced,adaptive,10,10,10,10,0,0,4.45
+high_ns,adaptive,60,10,50,10,10,0,10.33
+low_balanced,fixed,10,10,10,10,0,0,5.80
+high_ns,fixed,60,10,42,10,18,0,18.00

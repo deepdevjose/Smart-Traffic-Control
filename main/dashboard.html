@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Smart Traffic | Control de tráfico</title>
+<title>Smart Traffic | Traffic Control</title>
 <style>
 :root{font-family:"Bahnschrift","Arial Narrow",system-ui,sans-serif;color:#14283b;background:#eff3f6;
 --ink:#14283b;--muted:#476075;--line:#ccd8e1;--accent:#006159;--white:#fff}
@@ -52,8 +52,8 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
 <body>
 <main>
 <header>
-  <div><h1>Smart Traffic</h1><p class="sub">Control de tráfico · ESP32-S3</p></div>
-  <p id="connection" role="status">Conectando con la placa</p>
+  <div><h1>Smart Traffic</h1><p class="sub">Traffic Control · ESP32-S3</p></div>
+  <p id="connection" role="status">Connecting to the controller</p>
 </header>
 <div class="traffic-summary" id="traffic-summary" hidden>
   <div><b id="traffic-mode"></b><p class="detail" id="priority"></p></div>
@@ -62,51 +62,51 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
 <div class="overview">
 <section class="signal" id="signal" data-phase="0" aria-labelledby="signal-title">
   <div>
-    <h2 id="signal-title">Semáforo</h2>
+    <h2 id="signal-title">Traffic signal</h2>
     <span class="pins">GPIO 15 / 16 / 17</span>
-    <p id="lamps-value" class="reading">Esperando datos</p>
-    <p class="detail" id="signal-detail">Comprueba la secuencia rojo, amarillo y verde en el módulo.</p>
-    <button data-test="lamps" disabled>Probar semáforo</button>
+    <p id="lamps-value" class="reading">Waiting for data</p>
+    <p class="detail" id="signal-detail">Check the red, yellow, and green sequence on the module.</p>
+    <button data-test="lamps" disabled>Test signal</button>
   </div>
   <div class="lamps" aria-hidden="true"><span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span></div>
 </section>
 <section class="camera-panel" aria-labelledby="camera-title">
   <div class="camera-heading">
-    <h2 id="camera-title">Cámara en vivo</h2>
-    <button type="button" id="camera-toggle" aria-controls="camera-preview">Pausar video</button>
+    <h2 id="camera-title">Live camera</h2>
+    <button type="button" id="camera-toggle" aria-controls="camera-preview">Pause video</button>
   </div>
   <div class="camera-stage">
-    <img id="camera-preview" alt="Video en vivo del cruce" hidden>
-    <p id="camera-preview-state" role="status">Esperando cámara</p>
+    <img id="camera-preview" alt="Live video of the intersection" hidden>
+    <p id="camera-preview-state" role="status">Waiting for camera</p>
   </div>
   <div class="camera-meta">
-    <span class="reading" id="camera-value">Esperando datos</span>
+    <span class="reading" id="camera-value">Waiting for data</span>
     <p class="detail" id="camera-detail"></p>
   </div>
 </section>
 </div>
-<section class="list" aria-label="Estado de periféricos">
+<section class="list" aria-label="Peripheral status">
   <article class="row">
-    <div><h3>Ultrasonido</h3><span class="pins">HC-SR04 · GPIO 4 / 5</span></div>
-    <div><div class="reading" id="ultrasonic-value">Esperando datos</div><p class="detail" id="ultrasonic-detail"></p></div>
+    <div><h3>Ultrasonic sensor</h3><span class="pins">HC-SR04 · GPIO 4 / 5</span></div>
+    <div><div class="reading" id="ultrasonic-value">Waiting for data</div><p class="detail" id="ultrasonic-detail"></p></div>
   </article>
   <article class="row">
-    <div><h3>Botones</h3><span class="pins">GPIO 6 / 7 / 13</span></div>
+    <div><h3>Buttons</h3><span class="pins">GPIO 6 / 7 / 13</span></div>
     <div class="buttons">
-      <div><div class="reading">Emergencia</div><p class="detail" id="emergency">—</p></div>
-      <div><div class="reading">Norte–Sur</div><p class="detail" id="ns">—</p></div>
-      <div><div class="reading">Este–Oeste</div><p class="detail" id="ew">—</p></div>
+      <div><div class="reading">Emergency</div><p class="detail" id="emergency">—</p></div>
+      <div><div class="reading">North–South</div><p class="detail" id="ns">—</p></div>
+      <div><div class="reading">East–West</div><p class="detail" id="ew">—</p></div>
     </div>
   </article>
   <article class="row">
-    <div><h3>Pantalla TFT</h3><span class="pins">SPI · GPIO 8–12</span></div>
-    <div><div class="reading" id="tft-value">Esperando datos</div><p class="detail" id="tft-detail">Busca cuatro bloques de color con borde negro.</p></div>
-    <button data-test="tft" disabled>Enviar patrón</button>
+    <div><h3>TFT display</h3><span class="pins">SPI · GPIO 8–12</span></div>
+    <div><div class="reading" id="tft-value">Waiting for data</div><p class="detail" id="tft-detail">Look for four color blocks with a black border.</p></div>
+    <button data-test="tft" disabled>Send test pattern</button>
   </article>
   <article class="row">
     <div><h3>Buzzer</h3><span class="pins">MH-FMG · GPIO 18</span></div>
-    <div><div class="reading" id="buzzer-value">Esperando datos</div><p class="detail" id="buzzer-detail">Escucha un pitido breve al iniciar la prueba.</p></div>
-    <button data-test="buzzer" disabled>Emitir pitido</button>
+    <div><div class="reading" id="buzzer-value">Waiting for data</div><p class="detail" id="buzzer-detail">Listen for a short beep when the test starts.</p></div>
+    <button data-test="buzzer" disabled>Test buzzer</button>
   </article>
 </section>
 <p id="notice" role="status"></p>
@@ -115,9 +115,9 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
 const byId = (id) => document.getElementById(id);
 const set = (id, value) => { byId(id).textContent = value; };
 const actions = [...document.querySelectorAll('[data-test]')];
-const lightNames = ['Apagado', 'Rojo', 'Amarillo', 'Verde'];
-const cameraStates = ['Esperando cámara', 'Negociando formato', 'Esperando fotogramas', 'Recibiendo MJPEG', 'Error de cámara'];
-const number = new Intl.NumberFormat('es', { maximumFractionDigits: 1 });
+const lightNames = ['Off', 'Red', 'Yellow', 'Green'];
+const cameraStates = ['Waiting for camera', 'Negotiating video format', 'Waiting for frames', 'Receiving MJPEG', 'Camera error'];
+const number = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 const busy = new Set();
 let online = false;
 const preview = byId('camera-preview');
@@ -132,7 +132,7 @@ function syncVideo() {
     preview.removeAttribute('src');
     preview.hidden = true;
     previewState.hidden = false;
-    const message = videoEnabled ? 'Esperando cámara' : 'Video en pausa';
+    const message = videoEnabled ? 'Waiting for camera' : 'Video paused';
     if (previewState.textContent !== message) previewState.textContent = message;
     return;
   }
@@ -151,7 +151,7 @@ function syncVideo() {
   const displaying = preview.hasAttribute('src') && preview.naturalWidth > 0;
   preview.hidden = !displaying;
   previewState.hidden = displaying;
-  const message = now >= retryAt ? 'Conectando con el video' : 'Reconectando el video';
+  const message = now >= retryAt ? 'Connecting to video' : 'Reconnecting to video';
   if (previewState.textContent !== message) previewState.textContent = message;
 }
 
@@ -167,7 +167,7 @@ document.addEventListener('visibilitychange', syncVideo);
 byId('camera-toggle').addEventListener('click', () => {
   videoEnabled = !videoEnabled;
   retryAt = 0;
-  set('camera-toggle', videoEnabled ? 'Pausar video' : 'Reanudar video');
+  set('camera-toggle', videoEnabled ? 'Pause video' : 'Resume video');
   syncVideo();
 });
 
@@ -175,43 +175,43 @@ function render(state) {
   const { ultrasonic, buttons, lamps, tft, buzzer, camera, traffic } = state;
   const bench = traffic.mode === 'bench';
   byId('traffic-summary').hidden = bench;
-  set('traffic-mode', traffic.mode === 'fixed' ? 'Modo fijo' : 'Modo adaptativo');
-  set('priority', traffic.priority ? 'Prioridad de emergencia Norte–Sur' : 'Operación normal');
+  set('traffic-mode', traffic.mode === 'fixed' ? 'Fixed mode' : 'Adaptive mode');
+  set('priority', traffic.priority ? 'North–South emergency priority' : 'Normal operation');
   byId('priority').dataset.priority = String(traffic.priority);
-  set('remaining', Math.ceil(traffic.remaining_ms / 1000) + ' s para el cambio');
-  set('green-duration', traffic.green_ms ? 'Último verde programado · ' + traffic.green_ms / 1000 + ' s' : 'Inicio en rojo');
-  set('signal-detail', bench ? 'Comprueba la secuencia rojo, amarillo y verde en el módulo.' :
-    'Este–Oeste virtual · ' + lightNames[traffic.ew] + ' · demanda pendiente ' + traffic.pending_ew);
-  set('tft-detail', bench ? 'Busca cuatro bloques de color con borde negro.' :
-    'Muestra ambas señales, el tiempo restante y el volumen detectado.');
-  set('buzzer-detail', bench ? 'Escucha un pitido breve al iniciar la prueba.' :
-    'Emite un aviso al recibir la solicitud de emergencia.');
+  set('remaining', Math.ceil(traffic.remaining_ms / 1000) + ' s until the next phase');
+  set('green-duration', traffic.green_ms ? 'Last scheduled green · ' + traffic.green_ms / 1000 + ' s' : 'Starting on red');
+  set('signal-detail', bench ? 'Check the red, yellow, and green sequence on the module.' :
+    'East–West (virtual) · ' + lightNames[traffic.ew] + ' · pending demand ' + traffic.pending_ew);
+  set('tft-detail', bench ? 'Look for four color blocks with a black border.' :
+    'Shows both signals, time remaining, and vehicle count.');
+  set('buzzer-detail', bench ? 'Listen for a short beep when the test starts.' :
+    'Sounds when emergency priority is requested.');
   set('ultrasonic-value', ultrasonic.error !== 'ESP_OK' ? ultrasonic.error :
-    ultrasonic.cm === null ? 'Sin eco válido' :
-    number.format(ultrasonic.cm) + ' cm · ' + (ultrasonic.present ? 'Presencia' : 'Libre'));
-  set('ultrasonic-detail', ultrasonic.detections + ' detecciones · ' +
-    ultrasonic.valid + ' ecos válidos · ' + ultrasonic.missing + ' sin eco');
+    ultrasonic.cm === null ? 'No valid echo' :
+    number.format(ultrasonic.cm) + ' cm · ' + (ultrasonic.present ? 'Vehicle detected' : 'Clear'));
+  set('ultrasonic-detail', ultrasonic.detections + ' detections · ' +
+    ultrasonic.valid + ' valid echoes · ' + ultrasonic.missing + ' missed echoes');
   for (const id of ['emergency', 'ns', 'ew']) {
     const button = buttons[id];
     byId(id).dataset.pressed = String(button.pressed);
     set(id, buttons.error === 'ESP_OK'
-      ? (button.pressed ? 'Pulsado' : 'Suelto') + ' · ' + button.presses
+      ? (button.pressed ? 'Pressed' : 'Released') + ' · ' + button.presses
       : buttons.error);
   }
   byId('signal').dataset.phase = lamps.phase;
   set('lamps-value', lamps.error !== 'ESP_OK' ? lamps.error : bench
-    ? lightNames[lamps.phase] + ' · ' + lamps.runs + (lamps.runs === 1 ? ' ciclo' : ' ciclos')
-    : 'Norte–Sur físico · ' + lightNames[lamps.phase] + ' · demanda pendiente ' + traffic.pending_ns);
+    ? lightNames[lamps.phase] + ' · ' + lamps.runs + (lamps.runs === 1 ? ' cycle' : ' cycles')
+    : 'North–South (physical) · ' + lightNames[lamps.phase] + ' · pending demand ' + traffic.pending_ns);
   set('buzzer-value', buzzer.error === 'ESP_OK'
-    ? (buzzer.on ? 'Salida activa' : 'Salida inactiva') + ' · ' + buzzer.runs + (buzzer.runs === 1 ? ' pulso' : ' pulsos') : buzzer.error);
+    ? (buzzer.on ? 'Output on' : 'Output off') + ' · ' + buzzer.runs + (buzzer.runs === 1 ? ' pulse' : ' pulses') : buzzer.error);
   set('tft-value', tft.error === 'ESP_OK' ?
-    (bench ? (tft.pattern ? 'Patrón enviado · ' + tft.runs : 'Pendiente') : 'Vista de tráfico activa') : tft.error);
+    (bench ? (tft.pattern ? 'Pattern sent · ' + tft.runs : 'Pending') : 'Traffic display active') : tft.error);
   cameraReady = camera.phase === 3;
   syncVideo();
   set('camera-value', cameraStates[camera.phase]);
   set('camera-detail', camera.error !== 'ESP_OK' ? camera.error : camera.width
-    ? camera.width + ' × ' + camera.height + ' · ' + camera.frames + ' fotogramas · ' + camera.bytes + ' B en el último'
-    : 'Conecta la cámara al puerto USB-OTG con alimentación de 5 V.');
+    ? camera.width + ' × ' + camera.height + ' · ' + camera.frames + ' frames · ' + camera.bytes + ' B in the latest frame'
+    : 'Connect the camera to the USB-OTG port with 5 V power.');
   for (const action of actions) {
     const test = action.dataset.test;
     const output = state[test];
@@ -219,7 +219,7 @@ function render(state) {
     action.disabled = !bench || busy.has(test) || (test !== 'tft' && output.error !== 'ESP_OK')
       || (test === 'lamps' && lamps.phase !== 0) || (test === 'buzzer' && buzzer.on);
   }
-  set('connection', 'En vivo · ' + state.uptime_s + ' s');
+  set('connection', 'Live · ' + state.uptime_s + ' s');
   byId('connection').dataset.live = 'true';
 }
 
@@ -233,7 +233,7 @@ async function refresh() {
     online = false;
     cameraReady = false;
     syncVideo();
-    set('connection', 'Sin conexión · últimos datos visibles');
+    set('connection', 'Offline · last readings shown');
     byId('connection').dataset.live = 'false';
     actions.forEach(action => { action.disabled = true; });
   } finally {
@@ -250,9 +250,9 @@ actions.forEach(action => action.addEventListener('click', async () => {
       method: 'POST', headers: {'X-Traffic-Test': '1'}, signal: AbortSignal.timeout(2500)
     });
     if (!response.ok) throw new Error('test');
-    set('notice', 'Orden enviada. Observa el periférico.');
+    set('notice', 'Test started. Check the peripheral.');
   } catch {
-    set('notice', 'No se pudo enviar la orden.');
+    set('notice', 'Could not start the test.');
   } finally {
     busy.delete(test);
     if (!online) action.disabled = true;
