@@ -54,6 +54,8 @@ En el [benchmark optimizado](tests/results/vision_benchmark_60s.json), tres pare
 
 La recuperación UVC cierra el stream ante un error de transferencia, 5 s sin el primer JPEG o 3 s de silencio tras recibir imágenes. Si la cámara sigue enumerada, vuelve a abrirla con reintentos espaciados. Si se desconecta, espera la siguiente enumeración.
 
+Los resultados de pérdida de fotogramas y reconexión física están en el [registro de pruebas UVC](tests/results/uvc_recovery.md). La [sección de evaluación para el CW2](docs/cw2-vision-evaluation.md) reúne el método, los resultados y el siguiente experimento de decodificación.
+
 Para ensayar el watchdog con la cámara conectada, compila temporalmente con `idf.py -D SMART_TRAFFIC_TEST_UVC_STALL=ON build`. Ese firmware descarta los fotogramas durante 4,5 s una vez por arranque. Comprueba el timeout y que el contador vuelva a avanzar. Compila después con `-D SMART_TRAFFIC_TEST_UVC_STALL=OFF` para restaurar el firmware normal.
 
 ## Pruebas de banco

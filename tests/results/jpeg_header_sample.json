@@ -1,0 +1,19 @@
+{
+  "frames": 16,
+  "jpeg_bytes_min": 13216,
+  "jpeg_bytes_max": 26692,
+  "headers": [
+    {
+      "sof": "0xc0",
+      "width": 480,
+      "height": 320,
+      "sampling_factors": [
+        "2x2",
+        "1x1",
+        "1x1"
+      ],
+      "dht_before_first_scan": true,
+      "frames": 16
+    }
+  ]
+}
