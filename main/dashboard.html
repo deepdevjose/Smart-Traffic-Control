@@ -23,6 +23,15 @@ align-items:center;border-radius:14px;padding:22px 24px;margin-bottom:23px}
 .camera-meta{justify-content:start}.camera-meta p{margin:0}
 .camera-stage{position:relative;display:grid;place-items:center;background:#0f2234;aspect-ratio:3/2;color:#cfdeeb}
 .camera-stage img{position:absolute;width:100%;height:100%;object-fit:contain}
+.stop-line{position:absolute;top:50%;left:0;right:0;pointer-events:none;border-top:2px dashed #ffcf70}
+.stop-line span{position:absolute;right:8px;top:5px;background:#0f2234;color:#ffdf9c;padding:2px 5px;font-size:.72rem}
+.violations{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:15px 18px;margin-bottom:23px}
+.violations h2{margin-bottom:3px}
+.violation-status{color:var(--muted);margin:0 0 10px;font-size:.9rem}
+.violation-table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:8px}
+.violation-table th,.violation-table td{text-align:left;padding:8px 5px;border-top:1px solid var(--line)}
+.violation-table td:first-child{font-family:ui-monospace,monospace;font-weight:700}
+.violation-table td:last-child{color:#962733;font-weight:650}
 .camera-stage p{position:relative;margin:0;padding:6px 10px;background:#0f2234;text-align:center}
 .signal .pins,.signal .detail{color:#cfdeeb}.signal h2{margin-bottom:4px}
 .lamps{display:flex;background:#0f2234;padding:12px;gap:12px;border-radius:42px;border:1px solid #456078}
@@ -77,6 +86,7 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
   </div>
   <div class="camera-stage">
     <img id="camera-preview" alt="Live video of the intersection" hidden>
+    <div class="stop-line" id="stop-line" hidden aria-hidden="true"><span>Stop line ↓</span></div>
     <p id="camera-preview-state" role="status">Waiting for camera</p>
   </div>
   <div class="camera-meta">
@@ -85,6 +95,16 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
   </div>
 </section>
 </div>
+<section class="violations" aria-labelledby="crossings-title">
+  <h2 id="crossings-title">North–South red-light crossings</h2>
+  <p class="violation-status" id="plate-status">Waiting for plate recognition.</p>
+  <p class="detail">Use the test plate and move it slowly down across the camera line.</p>
+  <p id="violation-empty" class="detail" role="status">No red-light crossings recorded.</p>
+  <table id="violation-table" class="violation-table" hidden>
+    <thead><tr><th scope="col">Plate</th><th scope="col">Local time</th><th scope="col">Signal</th><th scope="col">Event</th></tr></thead>
+    <tbody id="violation-rows"></tbody>
+  </table>
+</section>
 <section class="list" aria-label="Peripheral status">
   <article class="row">
     <div><h3>Ultrasonic sensor</h3><span class="pins">HC-SR04 · GPIO 4 / 5</span></div>
@@ -122,6 +142,7 @@ const busy = new Set();
 let online = false;
 const preview = byId('camera-preview');
 const previewState = byId('camera-preview-state');
+const stopLine = byId('stop-line');
 let videoEnabled = true;
 let cameraReady = false;
 let requestStarted = 0;
@@ -131,6 +152,7 @@ function syncVideo() {
   if (!videoEnabled || !cameraReady || document.hidden) {
     preview.removeAttribute('src');
     preview.hidden = true;
+    stopLine.hidden = true;
     previewState.hidden = false;
     const message = videoEnabled ? 'Waiting for camera' : 'Video paused';
     if (previewState.textContent !== message) previewState.textContent = message;
@@ -150,6 +172,7 @@ function syncVideo() {
   }
   const displaying = preview.hasAttribute('src') && preview.naturalWidth > 0;
   preview.hidden = !displaying;
+  stopLine.hidden = !displaying;
   previewState.hidden = displaying;
   const message = now >= retryAt ? 'Connecting to video' : 'Reconnecting to video';
   if (previewState.textContent !== message) previewState.textContent = message;
@@ -258,7 +281,41 @@ actions.forEach(action => action.addEventListener('click', async () => {
     if (!online) action.disabled = true;
   }
 }));
+const localTime = new Intl.DateTimeFormat('en-GB', {dateStyle: 'medium', timeStyle: 'medium'});
+let lastEventKey = '';
+
+async function refreshViolations() {
+  try {
+    const response = await fetch('/api/violations', {cache: 'no-store', signal: AbortSignal.timeout(2500)});
+    if (!response.ok) throw new Error('violations');
+    const state = await response.json();
+    set('plate-status', !state.enabled ? 'Plate recognition paused.' :
+      state.plate ? 'Plate in view · ' + state.plate : 'Waiting for a test plate.');
+    const eventKey = JSON.stringify(state.events);
+    if (eventKey !== lastEventKey) {
+      const rows = state.events.map(event => {
+        const row = document.createElement('tr');
+        const observed = new Date(Date.now() - Math.max(0, state.uptime_ms - event.time_ms));
+        for (const value of [event.plate, localTime.format(observed), 'North–South', 'Crossed on red']) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        return row;
+      });
+      byId('violation-rows').replaceChildren(...rows);
+      lastEventKey = eventKey;
+    }
+    byId('violation-table').hidden = !state.events.length;
+    byId('violation-empty').hidden = Boolean(state.events.length);
+  } catch {
+    set('plate-status', 'Plate recognition status unavailable.');
+  } finally {
+    setTimeout(refreshViolations, 950);
+  }
+}
 refresh();
+refreshViolations();
 </script>
 </body>
 </html>

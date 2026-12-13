@@ -30,7 +30,7 @@ static esp_err_t send_stream(httpd_req_t *request)
     esp_err_t err = ESP_OK;
     int64_t deadline = esp_timer_get_time() + 3000000;
     while (err == ESP_OK && esp_timer_get_time() < deadline) {
-        const size_t size = camera_copy_jpeg(jpeg, &sequence);
+        const size_t size = camera_copy_jpeg(jpeg, &sequence, NULL);
         if (!size) {
             vTaskDelay(pdMS_TO_TICKS(30));
             continue;

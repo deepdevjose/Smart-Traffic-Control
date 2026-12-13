@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "app.c" "web.c" "web_camera.c" "vision.c" "web_vision.c" "traffic.c" "traffic_display.c" "test_buttons.c" "test_ultrasonic.c"
+    SRCS "plate.c" "app.c" "web.c" "web_camera.c" "vision.c" "web_vision.c" "plate.c" "traffic.c" "traffic_display.c" "test_buttons.c" "test_ultrasonic.c"
          "test_lamps.c" "test_buzzer.c" "test_tft.c" "test_camera.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_driver_rmt esp_wifi

@@ -11,6 +11,7 @@ typedef struct {
     uint32_t jpeg_copy_us;
     uint32_t decode_us;
     uint32_t roi_preprocess_us;
+    uint32_t plate_us;
     uint64_t jpeg_copy_total_us;
     uint64_t decode_total_us;
     uint64_t roi_preprocess_total_us;

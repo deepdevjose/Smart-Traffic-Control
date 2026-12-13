@@ -36,6 +36,30 @@ The serial monitor runs at 115200 bps. Send `?` for a JSON status snapshot. In b
 
 Connect a phone or computer to **Smart-Traffic-Lab** using the password **TrafficLab214** and open [http://192.168.4.1/](http://192.168.4.1/). Keep the connection if the device reports that the network has no internet access. The JSON status is available at `GET /api/status`. **Live camera** plays the [ESP32 MJPEG stream](http://192.168.4.1:81/stream) alongside camera statistics. The stream supports one viewer at a time. Select **Pause video** to release the connection.
 
+## North–South red-light demo
+
+Print the [ABC123 test plate](docs/test-plate-ABC123.pdf) in colour or show it on a second device. Keep the whole magenta border visible and the plate facing the camera. The plate should occupy at least half the video width. Hold it above the dashed stop line until **Plate in view** shows the correct text. Move it slowly down and keep it below the line briefly. Use the physical North–South red indication when testing a violation. Remove the plate from view for at least two seconds before the next pass.
+
+The camera task associates each JPEG with the current North–South red period. A violation requires the same plate to be read above and below the line during that same red period. Different red periods, green, a stationary plate, and reverse-direction movement do not qualify. The dashboard shows the plate, North–South signal and local time, calculated from the frame uptime and the browser's clock. The latest eight violations stay in RAM until the ESP32 restarts. No images are stored by the violation log.
+
+This demonstration uses a magenta-bordered template and block OCR for three letters followed by three digits. Use the generator for another test plate. The demonstration uses the test plate as a proxy for a vehicle.
+
+```sh
+python tools/make_test_plate.py XYZ789 --output /tmp/XYZ789.svg
+```
+
+`GET /api/violations` provides the recent events. `GET /api/vision` reports the most recent plate-processing time as `plate_us`. The total vision pipeline time includes this stage in firmware that supports the plate demo. Earlier CW2 benchmark files describe the build tested before the plate extension.
+
+To replay the OCR and crossing checks on a workstation with a C compiler and Pillow:
+
+```sh
+python tests/plate_fixtures.py /tmp/stc-plate-fixtures
+cc -std=c11 -Wall -Wextra -Werror -Imain main/plate.c tests/plate_crossing_test.c -o /tmp/stc-plate-tests
+cd /tmp/stc-plate-fixtures
+/tmp/stc-plate-tests plate-0.rgb ABC123 plate-1.rgb XYZ789 plate-2.rgb MWQ086 plate-3.rgb OEI582 plate-4.rgb TYU609 plate-5.rgb ABC123 plate-6.rgb -
+```
+
+
 ## Stable CW2 baseline
 
 The Git tag `v0.2-vision-baseline` identifies the normal firmware with adaptive control and UVC recovery. The [JPEG decoder microbenchmark](tests/jpeg_decoder/README.md) is a separate bench project.

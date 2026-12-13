@@ -1,4 +1,5 @@
 #include "vision.h"
+#include "plate.h"
 #include "diagnostics.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -13,6 +14,8 @@ enum { DECODE_CAPACITY = 64 * 1024, SCRATCH_SIZE = 8 * 1024 };
 
 static portMUX_TYPE metrics_lock = portMUX_INITIALIZER_UNLOCKED;
 static vision_metrics_t metrics = { .error = ESP_ERR_INVALID_STATE };
+static portMUX_TYPE plate_lock = portMUX_INITIALIZER_UNLOCKED;
+static plate_log_t plate_log;
 static TaskHandle_t task;
 static atomic_bool enabled = true;
 static uint8_t *jpeg;
@@ -33,6 +36,14 @@ vision_metrics_t vision_metrics(void)
     vision_metrics_t result = metrics;
     portEXIT_CRITICAL(&metrics_lock);
     return result;
+}
+
+plate_log_t vision_plate_log(void)
+{
+    portENTER_CRITICAL(&plate_lock);
+    const plate_log_t snapshot = plate_log;
+    portEXIT_CRITICAL(&plate_lock);
+    return snapshot;
 }
 
 bool vision_set_enabled(bool value)
@@ -94,6 +105,7 @@ static void vision_task(void *context)
     vision_metrics_t result = { .error = ESP_OK };
     publish(&result);
     uint32_t last_sequence = 0;
+    plate_tracker_t tracker = {0};
     for (;;) {
         xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY);
         if (!atomic_load(&enabled)) {
@@ -103,7 +115,8 @@ static void vision_task(void *context)
 
         const uint32_t previous = last_sequence;
         const int64_t started = esp_timer_get_time();
-        const size_t size = camera_copy_jpeg(jpeg, &last_sequence);
+        camera_frame_info_t info;
+        const size_t size = camera_copy_jpeg(jpeg, &last_sequence, &info);
         const int64_t copied_at = esp_timer_get_time();
         if (!size) {
             continue;
@@ -126,15 +139,24 @@ static void vision_task(void *context)
         const int64_t decoded_at = esp_timer_get_time();
         if (result.error == ESP_OK && decoded.width && decoded.height) {
             result.mean_luma = prepare_roi(rgb, decoded.width, decoded.height, input);
-            const int64_t end = esp_timer_get_time();
+            const int64_t roi_done = esp_timer_get_time();
             result.decoded_width = decoded.width;
             result.decoded_height = decoded.height;
             result.decode_us = decoded_at - decode_start;
             result.jpeg_copy_us = copied_at - started;
-            result.roi_preprocess_us = end - decoded_at;
+            result.roi_preprocess_us = roi_done - decoded_at;
             result.jpeg_copy_total_us += result.jpeg_copy_us;
             result.decode_total_us += result.decode_us;
             result.roi_preprocess_total_us += result.roi_preprocess_us;
+            plate_reading_t plate;
+            if (plate_read(rgb, decoded.width, decoded.height, &plate)) {
+                plate_track(&tracker, &plate, info.time_ms, info.ns_red_period);
+                portENTER_CRITICAL(&plate_lock);
+                plate_log = tracker.log;
+                portEXIT_CRITICAL(&plate_lock);
+            }
+            const int64_t end = esp_timer_get_time();
+            result.plate_us = end - roi_done;
             const uint32_t elapsed = end - started;
             result.pipeline_total_us += elapsed;
             if (elapsed > result.pipeline_max_us) {

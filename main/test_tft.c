@@ -80,7 +80,16 @@ esp_err_t tft_draw(tft_row_fn draw_row, const void *context)
     gpio_set_level(PIN_TFT_CS, 0);
     esp_err_t err = send(false, &write_ram, 1);
     for (int y = 0; y < HEIGHT && err == ESP_OK; y++) {
-        draw_row(y, row, context);
+        // Rotate the image by 180 degrees within the panel's existing address window.
+        draw_row(HEIGHT - 1 - y, row, context);
+        for (int left = 0, right = (WIDTH - 1) * 2; left < right; left += 2, right -= 2) {
+            const uint8_t high = row[left];
+            const uint8_t low = row[left + 1];
+            row[left] = row[right];
+            row[left + 1] = row[right + 1];
+            row[right] = high;
+            row[right + 1] = low;
+        }
         err = send(true, row, WIDTH * 2);
     }
     gpio_set_level(PIN_TFT_CS, 1);

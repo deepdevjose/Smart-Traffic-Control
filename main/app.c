@@ -19,6 +19,7 @@ typedef struct {
     unsigned lamp_runs, buzzer_runs, tft_runs;
     button_result_t buttons[BUTTON_COUNT];
     traffic_t traffic;
+    uint32_t ns_red_period;
 } diagnostics_result_t;
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -222,9 +223,18 @@ static void operate(diagnostics_result_t *result, int64_t now)
     }
 }
 
+uint32_t north_south_red_period(void)
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t period = latest.ns_red_period;
+    portEXIT_CRITICAL(&lock);
+    return period;
+}
+
 static void traffic_task(void *context)
 {
     diagnostics_result_t result = *(const diagnostics_result_t *)context;
+    uint32_t red_period_counter = 0;
     const int input_flags = fcntl(STDIN_FILENO, F_GETFL);
     const bool serial_available = input_flags >= 0 &&
         fcntl(STDIN_FILENO, F_SETFL, input_flags | O_NONBLOCK) == 0;
@@ -239,6 +249,11 @@ static void traffic_task(void *context)
             bench_step(&result, now);
         } else {
             operate(&result, now);
+            if (result.lamps_error != ESP_OK || result.light != LIGHT_RED) {
+                result.ns_red_period = 0;
+            } else if (!result.ns_red_period) {
+                result.ns_red_period = ++red_period_counter;
+            }
         }
         portENTER_CRITICAL(&lock);
         latest = result;
