@@ -1,16 +1,24 @@
 #include "diagnostics.h"
+#include "vision.h"
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
 #include "usb/uvc_host.h"
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t devices;
+static SemaphoreHandle_t jpeg_lock;
+static uint8_t *jpeg;
+static size_t jpeg_size;
+static uint32_t jpeg_sequence;
+static int64_t jpeg_time_us;
 static atomic_bool disconnected;
 static int64_t last_frame_us;
 static camera_result_t latest = { .phase = CAMERA_WAITING };
@@ -54,6 +62,17 @@ static bool frame_received(const uvc_host_frame_t *frame, void *ctx)
         latest.bytes = frame->data_len;
         last_frame_us = now;
         portEXIT_CRITICAL(&lock);
+
+        // The UVC driver reclaims its frame when this callback returns.
+        if (jpeg && frame->data_len <= CAMERA_JPEG_CAPACITY &&
+            xSemaphoreTake(jpeg_lock, 0) == pdTRUE) {
+            memcpy(jpeg, frame->data, frame->data_len);
+            jpeg_size = frame->data_len;
+            jpeg_time_us = now;
+            jpeg_sequence++;
+            xSemaphoreGive(jpeg_lock);
+            vision_frame_available();
+        }
     }
     return true;
 }
@@ -97,6 +116,10 @@ static void camera_task(void *ctx)
     for (;;) {
         uvc_host_driver_event_data_t event;
         xQueueReceive(devices, &event, portMAX_DELAY);
+        if (jpeg && xSemaphoreTake(jpeg_lock, portMAX_DELAY) == pdTRUE) {
+            jpeg_size = 0;
+            xSemaphoreGive(jpeg_lock);
+        }
         atomic_store(&disconnected, false);
         portENTER_CRITICAL(&lock);
         latest = (camera_result_t){ .phase = CAMERA_OPENING };
@@ -157,6 +180,14 @@ static void host_task(void *ctx)
 
 esp_err_t camera_init(void)
 {
+    jpeg = heap_caps_malloc(CAMERA_JPEG_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (jpeg) {
+        jpeg_lock = xSemaphoreCreateMutex();
+        if (!jpeg_lock) {
+            free(jpeg);
+            jpeg = NULL;
+        }
+    }
     devices = xQueueCreate(1, sizeof(uvc_host_driver_event_data_t));
     if (!devices) {
         set_phase(CAMERA_FAILED, ESP_ERR_NO_MEM);
@@ -208,4 +239,19 @@ camera_result_t camera_result(void)
     }
     portEXIT_CRITICAL(&lock);
     return snapshot;
+}
+
+size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence)
+{
+    if (!jpeg || atomic_load(&disconnected) || xSemaphoreTake(jpeg_lock, 0) != pdTRUE) {
+        return 0;
+    }
+    size_t size = 0;
+    if (jpeg_size && jpeg_sequence != *sequence && esp_timer_get_time() - jpeg_time_us < 1500000) {
+        size = jpeg_size;
+        memcpy(buffer, jpeg, size);
+        *sequence = jpeg_sequence;
+    }
+    xSemaphoreGive(jpeg_lock);
+    return size;
 }

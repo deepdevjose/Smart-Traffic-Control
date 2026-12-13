@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "web_vision.h"
 #include <string.h>
 #include "esp_check.h"
 #include "esp_event.h"
@@ -78,6 +79,7 @@ esp_err_t web_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.lru_purge_enable = true;
+    config.max_open_sockets = 3;
     httpd_handle_t server;
     ESP_RETURN_ON_ERROR(httpd_start(&server, &config), TAG, "HTTP start");
     static test_id_t lamps = TEST_LAMPS, buzzer = TEST_BUZZER, tft = TEST_TFT;
@@ -95,8 +97,10 @@ esp_err_t web_start(void)
             return err;
         }
     }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(vision_web_register(server));
     esp_netif_ip_info_t ip;
     ESP_RETURN_ON_ERROR(esp_netif_get_ip_info(ap, &ip), TAG, "AP address");
     ESP_LOGI(TAG, "Smart-Traffic-Lab / http://" IPSTR "/", IP2STR(&ip.ip));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(camera_web_start());
     return ESP_OK;
 }

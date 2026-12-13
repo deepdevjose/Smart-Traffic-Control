@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "driver/gpio.h"
@@ -57,6 +58,9 @@ esp_err_t tft_show_traffic(const traffic_t *traffic, unsigned vehicles,
                            unsigned simulated_ew, unsigned remaining_s);
 esp_err_t camera_init(void);
 camera_result_t camera_result(void);
+enum { CAMERA_JPEG_CAPACITY = 256 * 1024 };
+size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence);
+esp_err_t camera_web_start(void);
 
 esp_err_t web_start(void);
 bool diagnostics_bench_mode(void);

@@ -34,7 +34,21 @@ El monitor funciona a 115200 bps. Envía `?` para recibir una instantánea JSON.
 
 ## Abrir el panel
 
-Conecta un teléfono o computadora a **Smart-Traffic-Lab** con la contraseña **TrafficLab214** y abre [http://192.168.4.1/](http://192.168.4.1/). Mantén la conexión si el dispositivo avisa que la red carece de internet. El estado en JSON está en `GET /api/status`.
+Conecta un teléfono o computadora a **Smart-Traffic-Lab** con la contraseña **TrafficLab214** y abre [http://192.168.4.1/](http://192.168.4.1/). Mantén la conexión si el dispositivo avisa que la red carece de internet. El estado en JSON está en `GET /api/status`. **Cámara en vivo** reproduce el flujo [MJPEG de la ESP32](http://192.168.4.1:81/stream) y conserva las estadísticas. La transmisión admite un visor simultáneo. Usa **Pausar video** para liberar la conexión.
+
+## Línea base de visión
+
+`camera_task` gestiona la adquisición UVC. La publicación JPEG guarda el último fotograma en PSRAM y señala su disponibilidad. `vision_task` copia ese fotograma a un búfer propio, lo decodifica a escala 1:4, recorta una región inferior central y genera una entrada de luminancia de 96 × 96. La notificación conserva una sola señal pendiente y permite saltar directamente al fotograma más reciente. `traffic_task` ejecuta la máquina de estados con sus entradas físicas y simuladas.
+
+`GET /api/vision` expone memoria libre y mayor bloque disponible de RAM interna/PSRAM, tiempos de decodificación y preparación en microsegundos, errores, fotogramas procesados y enviados por MJPEG. El campo `inference_us` queda en `null` hasta integrar un modelo.
+
+Conéctate a la red de la placa y pausa el video del panel para liberar el visor. La prueba mantiene abierta una sola transmisión y compara su tasa con visión pausada y activa. Al terminar restaura el estado inicial.
+
+```sh
+python tests/vision_benchmark.py --seconds 10
+```
+
+En una prueba de banco con dos ventanas de 8 s y video de 480 × 320, el stream entregó 6,11 FPS con el preprocesamiento pausado y 4,85 FPS con el preprocesamiento activo. Se prepararon 19 fotogramas con una media de 180 ms por fotograma y cero errores de decodificación. Durante la ventana activa había 190 035 bytes libres de RAM interna y 3 787 320 bytes libres de PSRAM. Los búferes se mantienen reservados al pausar para poder reanudar con la misma asignación de memoria.
 
 ## Pruebas de banco
 

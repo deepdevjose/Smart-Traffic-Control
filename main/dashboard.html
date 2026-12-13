@@ -16,6 +16,14 @@ p{margin:.38rem 0 0;line-height:1.5}.sub,.detail,.pins{color:var(--muted)}.pins{
 #connection[data-live=true]{color:var(--accent)}h2,h3{margin:0;font-size:1.12rem}
 .signal{background:#173047;color:var(--white);display:grid;grid-template-columns:1fr auto;gap:20px;
 align-items:center;border-radius:14px;padding:22px 24px;margin-bottom:23px}
+.overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;margin-bottom:23px}
+.overview .signal{margin:0;grid-template-columns:1fr;justify-items:start;align-content:start}
+.camera-panel{border:1px solid var(--line);border-radius:14px;background:var(--white);overflow:hidden}
+.camera-heading,.camera-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:12px 16px}
+.camera-meta{justify-content:start}.camera-meta p{margin:0}
+.camera-stage{position:relative;display:grid;place-items:center;background:#0f2234;aspect-ratio:3/2;color:#cfdeeb}
+.camera-stage img{position:absolute;width:100%;height:100%;object-fit:contain}
+.camera-stage p{position:relative;margin:0;padding:6px 10px;background:#0f2234;text-align:center}
 .signal .pins,.signal .detail{color:#cfdeeb}.signal h2{margin-bottom:4px}
 .lamps{display:flex;background:#0f2234;padding:12px;gap:12px;border-radius:42px;border:1px solid #456078}
 .lamp{width:clamp(24px,6vw,42px);aspect-ratio:1;border-radius:50%;background:#345066;border:2px solid #4b667e}
@@ -36,7 +44,7 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
 .traffic-summary p{margin:0}.traffic-summary b{font-variant-numeric:tabular-nums}
 .traffic-summary [data-priority=true]{color:#8a3d0c;font-weight:700}#notice{min-height:1.6em;font-size:.92rem}
 @media(max-width:640px){main{padding:26px 14px}header{align-items:start;flex-direction:column;gap:7px}
-#connection{text-align:left}.signal{padding:17px;gap:10px}.lamps{gap:6px;padding:7px}
+#connection{text-align:left}.overview{grid-template-columns:1fr}.overview .signal{grid-template-columns:minmax(0,1fr) auto}.signal{padding:17px;gap:10px}.lamps{gap:6px;padding:7px}
 .row{grid-template-columns:1fr auto;gap:7px 12px;padding:14px 12px}.row>div:nth-child(2){grid-column:1/-1;grid-row:2}
 .row>button{grid-column:2;grid-row:1}.buttons{gap:8px}.buttons p{overflow-wrap:anywhere}}
 </style>
@@ -51,6 +59,7 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
   <div><b id="traffic-mode"></b><p class="detail" id="priority"></p></div>
   <div><b id="remaining"></b><p class="detail" id="green-duration"></p></div>
 </div>
+<div class="overview">
 <section class="signal" id="signal" data-phase="0" aria-labelledby="signal-title">
   <div>
     <h2 id="signal-title">Semáforo</h2>
@@ -61,6 +70,21 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
   </div>
   <div class="lamps" aria-hidden="true"><span class="lamp red"></span><span class="lamp yellow"></span><span class="lamp green"></span></div>
 </section>
+<section class="camera-panel" aria-labelledby="camera-title">
+  <div class="camera-heading">
+    <h2 id="camera-title">Cámara en vivo</h2>
+    <button type="button" id="camera-toggle" aria-controls="camera-preview">Pausar video</button>
+  </div>
+  <div class="camera-stage">
+    <img id="camera-preview" alt="Video en vivo del cruce" hidden>
+    <p id="camera-preview-state" role="status">Esperando cámara</p>
+  </div>
+  <div class="camera-meta">
+    <span class="reading" id="camera-value">Esperando datos</span>
+    <p class="detail" id="camera-detail"></p>
+  </div>
+</section>
+</div>
 <section class="list" aria-label="Estado de periféricos">
   <article class="row">
     <div><h3>Ultrasonido</h3><span class="pins">HC-SR04 · GPIO 4 / 5</span></div>
@@ -84,10 +108,6 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid
     <div><div class="reading" id="buzzer-value">Esperando datos</div><p class="detail" id="buzzer-detail">Escucha un pitido breve al iniciar la prueba.</p></div>
     <button data-test="buzzer" disabled>Emitir pitido</button>
   </article>
-  <article class="row">
-    <div><h3>Cámara UVC</h3><span class="pins">USB-OTG · 349c:3307</span></div>
-    <div><div class="reading" id="camera-value">Esperando datos</div><p class="detail" id="camera-detail"></p></div>
-  </article>
 </section>
 <p id="notice" role="status"></p>
 </main>
@@ -100,6 +120,56 @@ const cameraStates = ['Esperando cámara', 'Negociando formato', 'Esperando foto
 const number = new Intl.NumberFormat('es', { maximumFractionDigits: 1 });
 const busy = new Set();
 let online = false;
+const preview = byId('camera-preview');
+const previewState = byId('camera-preview-state');
+let videoEnabled = true;
+let cameraReady = false;
+let requestStarted = 0;
+let retryAt = 0;
+
+function syncVideo() {
+  if (!videoEnabled || !cameraReady || document.hidden) {
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    previewState.hidden = false;
+    const message = videoEnabled ? 'Esperando cámara' : 'Video en pausa';
+    if (previewState.textContent !== message) previewState.textContent = message;
+    return;
+  }
+  const now = Date.now();
+  if (preview.hasAttribute('src') && !preview.naturalWidth && now - requestStarted > 7000) {
+    preview.removeAttribute('src');
+    retryAt = now + 1800;
+  }
+  if (!preview.hasAttribute('src') && now >= retryAt) {
+    const url = new URL('/stream', window.location.href);
+    url.port = '81';
+    url.searchParams.set('view', String(now));
+    requestStarted = now;
+    preview.src = url.href;
+  }
+  const displaying = preview.hasAttribute('src') && preview.naturalWidth > 0;
+  preview.hidden = !displaying;
+  previewState.hidden = displaying;
+  const message = now >= retryAt ? 'Conectando con el video' : 'Reconectando el video';
+  if (previewState.textContent !== message) previewState.textContent = message;
+}
+
+preview.addEventListener('load', syncVideo);
+preview.addEventListener('error', () => {
+  if (preview.hasAttribute('src')) {
+    preview.removeAttribute('src');
+    retryAt = Date.now() + 1800;
+    syncVideo();
+  }
+});
+document.addEventListener('visibilitychange', syncVideo);
+byId('camera-toggle').addEventListener('click', () => {
+  videoEnabled = !videoEnabled;
+  retryAt = 0;
+  set('camera-toggle', videoEnabled ? 'Pausar video' : 'Reanudar video');
+  syncVideo();
+});
 
 function render(state) {
   const { ultrasonic, buttons, lamps, tft, buzzer, camera, traffic } = state;
@@ -136,6 +206,8 @@ function render(state) {
     ? (buzzer.on ? 'Salida activa' : 'Salida inactiva') + ' · ' + buzzer.runs + (buzzer.runs === 1 ? ' pulso' : ' pulsos') : buzzer.error);
   set('tft-value', tft.error === 'ESP_OK' ?
     (bench ? (tft.pattern ? 'Patrón enviado · ' + tft.runs : 'Pendiente') : 'Vista de tráfico activa') : tft.error);
+  cameraReady = camera.phase === 3;
+  syncVideo();
   set('camera-value', cameraStates[camera.phase]);
   set('camera-detail', camera.error !== 'ESP_OK' ? camera.error : camera.width
     ? camera.width + ' × ' + camera.height + ' · ' + camera.frames + ' fotogramas · ' + camera.bytes + ' B en el último'
@@ -159,6 +231,8 @@ async function refresh() {
     online = true;
   } catch {
     online = false;
+    cameraReady = false;
+    syncVideo();
     set('connection', 'Sin conexión · últimos datos visibles');
     byId('connection').dataset.live = 'false';
     actions.forEach(action => { action.disabled = true; });

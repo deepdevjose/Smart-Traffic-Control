@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "vision.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdatomic.h>
@@ -221,51 +222,13 @@ static void operate(diagnostics_result_t *result, int64_t now)
     }
 }
 
-void app_main(void)
+static void traffic_task(void *context)
 {
-    diagnostics_result_t result = {0};
-    result.lamps_error = lamps_init();
-    if (result.lamps_error == ESP_OK) {
-        lamps_set(LIGHT_RED);
-    }
-    result.buzzer_error = buzzer_init();
-    result.buttons_error = buttons_init();
-    if (result.buttons_error == ESP_OK) {
-        buttons_sample(esp_timer_get_time(), result.buttons);
-    }
-    const bool ns_held = result.buttons[1].pressed;
-    const bool ew_held = result.buttons[2].pressed;
-    boot_mode = ew_held ? (ns_held ? TRAFFIC_BENCH : TRAFFIC_FIXED) : TRAFFIC_SMART;
-
-    result.ultrasonic_error = ultrasonic_init();
-    result.tft_error = tft_init();
-    atomic_store(&display_error, result.tft_error);
-    ESP_ERROR_CHECK_WITHOUT_ABORT(camera_init());
-
-    if (diagnostics_bench_mode()) {
-        tests = xQueueCreate(6, sizeof(test_id_t));
-        if (!tests) {
-            ESP_LOGE(TAG, "Could not create test queue");
-            return;
-        }
-        diagnostics_queue_test(TEST_TFT);
-    }
-    traffic_init(&result.traffic, boot_mode, esp_timer_get_time() / 1000);
-    result.light = LIGHT_RED;
-    portENTER_CRITICAL(&lock);
-    latest = result;
-    portEXIT_CRITICAL(&lock);
-    if (!diagnostics_bench_mode() && result.tft_error == ESP_OK &&
-        xTaskCreate(display_task, "traffic_tft", 4096, NULL, 3, NULL) != pdPASS) {
-        atomic_store(&display_error, ESP_ERR_NO_MEM);
-    }
-
-    ESP_ERROR_CHECK_WITHOUT_ABORT(web_start());
+    diagnostics_result_t result = *(const diagnostics_result_t *)context;
     const int input_flags = fcntl(STDIN_FILENO, F_GETFL);
     const bool serial_available = input_flags >= 0 &&
         fcntl(STDIN_FILENO, F_SETFL, input_flags | O_NONBLOCK) == 0;
     ESP_LOGI(TAG, "Mode %d, UART 115200: ? status; l, b, t in bench mode", boot_mode);
-    vTaskPrioritySet(NULL, 6);
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
@@ -285,4 +248,50 @@ void app_main(void)
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+}
+
+void app_main(void)
+{
+    static diagnostics_result_t result;
+    result.lamps_error = lamps_init();
+    if (result.lamps_error == ESP_OK) {
+        lamps_set(LIGHT_RED);
+    }
+    result.buzzer_error = buzzer_init();
+    result.buttons_error = buttons_init();
+    if (result.buttons_error == ESP_OK) {
+        buttons_sample(esp_timer_get_time(), result.buttons);
+    }
+    const bool ns_held = result.buttons[1].pressed;
+    const bool ew_held = result.buttons[2].pressed;
+    boot_mode = ew_held ? (ns_held ? TRAFFIC_BENCH : TRAFFIC_FIXED) : TRAFFIC_SMART;
+
+    result.ultrasonic_error = ultrasonic_init();
+    result.tft_error = tft_init();
+    atomic_store(&display_error, result.tft_error);
+
+    if (diagnostics_bench_mode()) {
+        tests = xQueueCreate(6, sizeof(test_id_t));
+        if (!tests) {
+            ESP_LOGE(TAG, "Could not create test queue");
+            return;
+        }
+        diagnostics_queue_test(TEST_TFT);
+    }
+    traffic_init(&result.traffic, boot_mode, esp_timer_get_time() / 1000);
+    result.light = LIGHT_RED;
+    portENTER_CRITICAL(&lock);
+    latest = result;
+    portEXIT_CRITICAL(&lock);
+    if (!diagnostics_bench_mode() && result.tft_error == ESP_OK &&
+        xTaskCreate(display_task, "traffic_tft", 4096, NULL, 3, NULL) != pdPASS) {
+        atomic_store(&display_error, ESP_ERR_NO_MEM);
+    }
+
+    if (xTaskCreate(traffic_task, "traffic_task", 6144, &result, 6, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "Could not start traffic task");
+    }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(vision_start());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(camera_init());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(web_start());
 }
