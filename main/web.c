@@ -6,7 +6,6 @@
 #include "esp_http_server.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
-#include "nvs_flash.h"
 
 static const char *const TAG = "dashboard";
 extern const char dashboard_start[] asm("_binary_dashboard_html_start");
@@ -54,7 +53,6 @@ static esp_err_t start_test(httpd_req_t *request)
 
 esp_err_t web_start(void)
 {
-    ESP_RETURN_ON_ERROR(nvs_flash_init(), TAG, "NVS");
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), TAG, "events");
     esp_netif_t *ap = esp_netif_create_default_wifi_ap();

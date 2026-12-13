@@ -1,4 +1,5 @@
 #include "diagnostics.h"
+#include "traffic_history.h"
 #include "vision.h"
 #include <fcntl.h>
 #include <stdio.h>
@@ -6,6 +7,7 @@
 #include <unistd.h>
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -281,6 +283,12 @@ void app_main(void)
     const bool ew_held = result.buttons[2].pressed;
     boot_mode = ew_held ? (ns_held ? TRAFFIC_BENCH : TRAFFIC_FIXED) : TRAFFIC_SMART;
 
+    const esp_err_t nvs_error = nvs_flash_init();
+    if (nvs_error == ESP_OK) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(traffic_history_init());
+    } else {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_error);
+    }
     result.ultrasonic_error = ultrasonic_init();
     result.tft_error = tft_init();
     atomic_store(&display_error, result.tft_error);
@@ -308,5 +316,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK_WITHOUT_ABORT(vision_start());
     ESP_ERROR_CHECK_WITHOUT_ABORT(camera_init());
-    ESP_ERROR_CHECK_WITHOUT_ABORT(web_start());
+    if (nvs_error == ESP_OK) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(web_start());
+    }
 }

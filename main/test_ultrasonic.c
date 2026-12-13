@@ -1,13 +1,13 @@
 #include "diagnostics.h"
+#include "traffic_history.h"
+#include "ultrasonic_passage.h"
 #include "esp_check.h"
 #include "driver/rmt_rx.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-
-#define ENTER_ECHO_US 1166  // Approx. 20 cm at 343 m/s.
-#define EXIT_ECHO_US 1458   // Approx. 25 cm, to avoid repeatedly counting at the boundary.
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static ultrasonic_result_t latest = { .echo_us = -1 };
@@ -43,13 +43,16 @@ static void ultrasonic_task(void *ctx)
         .signal_range_max_ns = 25000000,
     };
     ultrasonic_result_t result = { .echo_us = -1 };
-    unsigned consecutive_near = 0;
-    unsigned consecutive_far = 0;
+    ultrasonic_passage_t passage = {0};
 
     for (;;) {
         rmt_rx_done_event_data_t event;
         int echo = -1;
+        uint64_t sample_ms = 0;
+        uint32_t red_period = 0;
         if (rmt_receive(receiver, symbols, sizeof(symbols), &config) == ESP_OK) {
+            red_period = north_south_red_period();
+            sample_ms = esp_timer_get_time() / 1000;
             gpio_set_level(PIN_TRIG, 1);
             esp_rom_delay_us(12);
             gpio_set_level(PIN_TRIG, 0);
@@ -69,20 +72,12 @@ static void ultrasonic_task(void *ctx)
         } else {
             result.valid++;
         }
-        if (!result.present) {
-            consecutive_near = echo >= 0 && echo <= ENTER_ECHO_US ? consecutive_near + 1 : 0;
-            if (consecutive_near >= 2) {
-                result.present = true;
-                result.detections++;
-                consecutive_far = 0;
-            }
-        } else {
-            consecutive_far = echo < 0 || echo >= EXIT_ECHO_US ? consecutive_far + 1 : 0;
-            if (consecutive_far >= 3) {
-                result.present = false;
-                consecutive_near = 0;
-            }
+        const ultrasonic_event_t detected = ultrasonic_passage_sample(&passage, echo, sample_ms, red_period);
+        if (detected != NO_PASSAGE) {
+            traffic_history_record(passage.first_near_ms, detected == RED_LIGHT_PASSAGE);
         }
+        result.present = passage.present;
+        result.detections = passage.detections;
         portENTER_CRITICAL(&lock);
         latest = result;
         portEXIT_CRITICAL(&lock);

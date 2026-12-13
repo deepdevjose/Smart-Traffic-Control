@@ -1,6 +1,6 @@
 #include "web_vision.h"
 #include "vision.h"
-#include "plate.h"
+#include "traffic_history.h"
 #include "esp_timer.h"
 #include <stdio.h>
 #include <string.h>
@@ -55,28 +55,61 @@ static esp_err_t set_enabled(httpd_req_t *request)
     return send_metrics(request);
 }
 
+static esp_err_t send_entries(httpd_req_t *request, const traffic_history_entry_t *entries,
+                              uint32_t total)
+{
+    const unsigned count = total < TRAFFIC_HISTORY_LIMIT ? total : TRAFFIC_HISTORY_LIMIT;
+    char body[TRAFFIC_HISTORY_LIMIT * 144 + 2];
+    int length = 0;
+    body[length++] = '[';
+    for (unsigned i = 0; i < count; i++) {
+        const uint32_t id = total - i;
+        const traffic_history_entry_t *entry = &entries[(id - 1) % TRAFFIC_HISTORY_LIMIT];
+        length += snprintf(body + length, sizeof(body) - length,
+            "%s{\"id\":%lu,\"time_ms\":%llu,\"session\":%lu,\"on_red\":%s,"
+            "\"signal\":\"North-South\",\"source\":\"ultrasonic\"}",
+            i ? "," : "", (unsigned long)id, (unsigned long long)entry->time_ms,
+            (unsigned long)entry->session, entry->on_red ? "true" : "false");
+    }
+    body[length++] = ']';
+    return httpd_resp_send_chunk(request, body, length);
+}
+
 static esp_err_t send_violations(httpd_req_t *request)
 {
-    const plate_log_t log = vision_plate_log();
+    const traffic_history_snapshot_t history = traffic_history_snapshot();
+    const vision_plate_t plate = vision_plate();
     const uint64_t now_ms = esp_timer_get_time() / 1000;
-    const bool visible = log.last.text[0] && now_ms - log.seen_ms <= 1500;
-    char body[960];
+    const bool enabled = vision_is_enabled();
+    const bool live = enabled && plate.time_ms && now_ms - plate.time_ms <= 1400;
+    const plate_box_t bounds = plate.reading.box;
+    char body[640];
     int length = snprintf(body, sizeof(body),
-        "{\"uptime_ms\":%llu,\"enabled\":%s,\"total\":%lu,\"plate\":\"%s\",\"y_pct\":%u,\"events\":[",
-        (unsigned long long)now_ms, vision_is_enabled() ? "true" : "false",
-        (unsigned long)log.total, visible ? log.last.text : "", visible ? log.last.y_percent : 0);
-    const unsigned count = log.total < PLATE_HISTORY ? log.total : PLATE_HISTORY;
-    for (unsigned i = 0; i < count; i++) {
-        const unsigned id = log.total - i;
-        const plate_event_t *event = &log.events[(id - 1) % PLATE_HISTORY];
+        "{\"uptime_ms\":%llu,\"enabled\":%s,\"total\":%lu,\"vehicles_total\":%lu,\"session\":%lu,"
+        "\"storage\":{\"error\":\"%s\",\"saved_vehicles\":%lu,\"saved_crossings\":%lu,"
+        "\"interval_s\":%u,\"payload_bytes\":%u},\"live\":",
+        (unsigned long long)now_ms, enabled ? "true" : "false",
+        (unsigned long)history.data.red_total, (unsigned long)history.data.vehicle_total,
+        (unsigned long)history.data.session, esp_err_to_name(history.flash_error),
+        (unsigned long)history.saved_vehicles, (unsigned long)history.saved_crossings,
+        TRAFFIC_SAVE_INTERVAL_S, (unsigned)sizeof(history.data));
+    if (live) {
         length += snprintf(body + length, sizeof(body) - length,
-            "%s{\"id\":%u,\"plate\":\"%s\",\"time_ms\":%llu,\"signal\":\"North-South\"}",
-            i ? "," : "", id, event->text, (unsigned long long)event->time_ms);
+            "{\"text\":\"%s\",\"complete\":%s,\"box\":[%u,%u,%u,%u]}",
+            plate.reading.visible_text, plate.reading.text[0] ? "true" : "false",
+            bounds.left, bounds.top, bounds.right, bounds.bottom);
+    } else {
+        length += snprintf(body + length, sizeof(body) - length, "null");
     }
-    memcpy(body + length, "]}", 2);
+    length += snprintf(body + length, sizeof(body) - length, ",\"events\":");
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    return httpd_resp_send(request, body, length + 2);
+    esp_err_t err = httpd_resp_send_chunk(request, body, length);
+    if (err == ESP_OK) err = send_entries(request, history.data.crossings, history.data.red_total);
+    if (err == ESP_OK) err = httpd_resp_sendstr_chunk(request, ",\"vehicles\":");
+    if (err == ESP_OK) err = send_entries(request, history.data.vehicles, history.data.vehicle_total);
+    if (err == ESP_OK) err = httpd_resp_sendstr_chunk(request, "}");
+    return err == ESP_OK ? httpd_resp_send_chunk(request, NULL, 0) : err;
 }
 
 esp_err_t vision_web_register(httpd_handle_t server)

@@ -8,7 +8,7 @@ Firmware for the IOT214TC CW2 prototype. The physical traffic signal represents 
 - **Fixed mode.** Hold East–West while restarting and release it when the TFT updates. Each normal green phase lasts 10 seconds. Use the same arrival pattern to compare both modes.
 - **Bench mode.** Hold North–South and East–West while restarting. The dashboard offers output tests for the individual peripherals.
 
-The HC-SR04 counts physical North–South arrivals. The North–South and East–West buttons add simulated demand to their respective approaches. The TFT labels physical detections as `VEH` and simulated East–West arrivals as `SIM`.
+The HC-SR04 counts physical North–South arrivals. The North–South and East–West buttons add simulated demand to their respective approaches. The TFT shows both signal heads and their current colors, the countdown and emergency priority state, physical detections (`VEH`), and simulated East–West arrivals (`SIM`).
 
 The emergency button requests North–South priority and activates the buzzer. When East–West has green, it goes through yellow and an all-red interval before North–South receives priority green. When North–South already has green, the controller keeps it green for at least 10 seconds from the request. Fixed mode also responds to emergencies. `GET /api/status` reports the delay until priority green and the maximum delay for a scheduled transition.
 
@@ -34,31 +34,40 @@ The serial monitor runs at 115200 bps. Send `?` for a JSON status snapshot. In b
 
 ## Open the dashboard
 
-Connect a phone or computer to **Smart-Traffic-Lab** using the password **TrafficLab214** and open [http://192.168.4.1/](http://192.168.4.1/). Keep the connection if the device reports that the network has no internet access. The JSON status is available at `GET /api/status`. **Live camera** plays the [ESP32 MJPEG stream](http://192.168.4.1:81/stream) alongside camera statistics. The stream supports one viewer at a time. Select **Pause video** to release the connection.
+Connect a phone or computer to **Smart-Traffic-Lab** using the password **TrafficLab214** and open [http://192.168.4.1/](http://192.168.4.1/). Keep the connection if the device reports that the network has no internet access. The JSON status is available at `GET /api/status`. **Live camera** plays the [ESP32 MJPEG stream](http://192.168.4.1:81/stream) alongside camera statistics. The **Overview** shows both signals, the phase countdown, vehicle detections, and North–South red-light events. Open **Diagnostics** for peripheral readings and bench-mode tests. The stream supports one viewer at a time. Select **Pause video** or open **Diagnostics** to release the connection.
 
 ## North–South red-light demo
 
-Print the [ABC123 test plate](docs/test-plate-ABC123.pdf) in colour or show it on a second device. Keep the whole magenta border visible and the plate facing the camera. The plate should occupy at least half the video width. Hold it above the dashed stop line until **Plate in view** shows the correct text. Move it slowly down and keep it below the line briefly. Use the physical North–South red indication when testing a violation. Remove the plate from view for at least two seconds before the next pass.
+Aim the HC-SR04 across the lane immediately after the North–South stop line. The lane layout sets the monitored direction, from North to South. To demonstrate a crossing, move an object from outside the detection zone to about 10–20 cm from the sensor while the signal is red. Two consecutive near readings in the same red period record one event. Move the object beyond 25 cm to clear the sensor before the next pass. The dashboard shows the event time and direction.
 
-The camera task associates each JPEG with the current North–South red period. A violation requires the same plate to be read above and below the line during that same red period. Different red periods, green, a stationary plate, and reverse-direction movement do not qualify. The dashboard shows the plate, North–South signal and local time, calculated from the frame uptime and the browser's clock. The latest eight violations stay in RAM until the ESP32 restarts. No images are stored by the violation log.
-
-This demonstration uses a magenta-bordered template and block OCR for three letters followed by three digits. Use the generator for another test plate. The demonstration uses the test plate as a proxy for a vehicle.
+The live camera reads plates independently of the crossing counter. Show the [printable ABC123 plate](docs/test-plate-ABC123.pdf) or a white card with three uppercase letters and three digits written in thick black marker. Face the card toward the camera and keep it level with all six characters in view. A `?` marks an uncertain character. Plate text is displayed on the video and stays out of the crossing history.
 
 ```sh
 python tools/make_test_plate.py XYZ789 --output /tmp/XYZ789.svg
 ```
 
-`GET /api/violations` provides the recent events. `GET /api/vision` reports the most recent plate-processing time as `plate_us`. The total vision pipeline time includes this stage in firmware that supports the plate demo. Earlier CW2 benchmark files describe the build tested before the plate extension.
+`GET /api/violations` provides the recent ultrasonic events and the separate current plate reading in `live`. The bounding box uses `[left, top, right, bottom]` in thousandths of the image dimensions. `GET /api/vision` reports the most recent plate-processing time as `plate_us`. Earlier CW2 benchmark files describe the build tested before the plate extension.
 
 To replay the OCR and crossing checks on a workstation with a C compiler and Pillow:
 
 ```sh
 python tests/plate_fixtures.py /tmp/stc-plate-fixtures
-cc -std=c11 -Wall -Wextra -Werror -Imain main/plate.c tests/plate_crossing_test.c -o /tmp/stc-plate-tests
+cc -std=c11 -Wall -Wextra -Werror -Imain main/plate.c tests/plate_recognition_test.c -o /tmp/stc-plate-tests
+cc -std=c11 -Wall -Wextra -Werror -Imain main/ultrasonic_passage.c tests/ultrasonic_passage_test.c -o /tmp/stc-passage-tests
+/tmp/stc-passage-tests
 cd /tmp/stc-plate-fixtures
-/tmp/stc-plate-tests plate-0.rgb ABC123 plate-1.rgb XYZ789 plate-2.rgb MWQ086 plate-3.rgb OEI582 plate-4.rgb TYU609 plate-5.rgb ABC123 plate-6.rgb -
+/tmp/stc-plate-tests plate-0.rgb ABC123 plate-1.rgb XYZ789 plate-2.rgb MWQ086 plate-3.rgb OEI582 plate-4.rgb TYU609 plate-5.rgb ABC123 plate-6.rgb - \
+  plate-7.rgb '?' plate-7-half.rgb ABC123 plate-8.rgb ABC123 plate-9.rgb '?'
 ```
 
+
+## Traffic history and ESP32 memory
+
+Internal RAM holds the live traffic history, and the camera uses PSRAM for its larger JPEG and image-processing buffers. A background task saves the accumulated totals, the latest eight vehicle passages, and the latest eight red-light crossings as one versioned record in the NVS flash partition. It checks for new events every 15 seconds and writes only when the record has changed. Data collected since the last successful checkpoint can be lost if power is removed.
+
+The dashboard shows **Saving to flash** while there are changes in RAM and **Saved to flash** after the checkpoint. The **Diagnostics** tab shows the saved counts and the checkpoint payload size. Wait for **Saved to flash**, restart the ESP32, then reopen the dashboard to verify that both totals and histories were restored. Older entries show their session and elapsed time from that session's boot. The total used by the adaptive controller continues to use arrivals observed in the current session.
+
+The ESP32's cache speeds up memory access. The NVS partition in flash provides persistence. [Espressif NVS documentation](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/api-reference/storage/nvs_flash.html)
 
 ## Stable CW2 baseline
 
@@ -66,7 +75,7 @@ The Git tag `v0.2-vision-baseline` identifies the normal firmware with adaptive 
 
 ## Vision baseline
 
-`camera_task` manages UVC acquisition. The camera callback stores the latest JPEG in PSRAM and signals its availability. `vision_task` copies that frame to its own buffer, decodes it at 1/4 scale, crops a lower central region, and prepares a 96 × 96 luminance input with padding to preserve the aspect ratio. The notification holds one pending signal so the task can jump to the newest frame. `traffic_task` runs the state machine using its physical and simulated inputs.
+`camera_task` manages UVC acquisition. The camera callback stores the latest JPEG in PSRAM and signals its availability. `vision_task` copies that frame to its own buffer, normally decodes it at 1/4 scale, and periodically uses 1/2 scale when it needs a clearer plate reading. It crops a lower central region and prepares a 96 × 96 luminance input with padding to preserve the aspect ratio. The notification holds one pending signal so the task can jump to the newest frame. `traffic_task` runs the state machine using its physical and simulated inputs.
 
 `GET /api/vision` reports free internal RAM and PSRAM, the largest free block in each, JPEG copy and decode times, ROI preparation time, and total pipeline time. It includes cumulative times in microseconds, errors, processed frames, and MJPEG frames sent. The `inference_us` field remains `null` until a model is integrated.
 

@@ -59,12 +59,7 @@ esp_err_t tft_show_traffic(const traffic_t *traffic, unsigned vehicles,
 esp_err_t camera_init(void);
 camera_result_t camera_result(void);
 enum { CAMERA_JPEG_CAPACITY = 256 * 1024 };
-typedef struct {
-    uint64_t time_ms;
-    uint32_t ns_red_period;
-} camera_frame_info_t;
-
-size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, camera_frame_info_t *info);
+size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms);
 uint32_t north_south_red_period(void);
 esp_err_t camera_web_start(void);
 

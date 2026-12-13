@@ -29,8 +29,8 @@ typedef struct { unsigned left, right, top, bottom; } bounds_t;
 
 static bool magenta(const uint8_t *pixel)
 {
-    return pixel[0] >= 115 && pixel[2] >= 85 &&
-           pixel[0] >= pixel[1] + 38 && pixel[2] >= pixel[1] + 32;
+    return pixel[0] >= 85 && pixel[2] >= 58 &&
+           pixel[0] >= pixel[1] + 30 && pixel[2] >= pixel[1] + 22;
 }
 
 static const uint8_t *cell(const uint8_t *rgb, unsigned width, bounds_t b,
@@ -83,36 +83,63 @@ static char read_glyph(const uint8_t pattern[7], unsigned first, unsigned last, 
     return best <= 4 && runner_up >= best + 2 ? found : '\0';
 }
 
-bool plate_read(const uint8_t *rgb, unsigned width, unsigned height, plate_reading_t *reading)
+static bool find_border(const uint8_t *rgb, unsigned width, unsigned height, bounds_t *border)
 {
-    bounds_t b = { .left = width, .top = height };
-    unsigned border_pixels = 0;
+    unsigned best = 0;
+    const unsigned min_width = width / 4;
     for (unsigned y = 0; y < height; y++) {
-        for (unsigned x = 0; x < width; x++) {
-            if (!magenta(&rgb[3 * (y * width + x)])) {
+        unsigned left = 0, right = 0, length = 0;
+        for (unsigned x = 0; x <= width; x++) {
+            if (x < width && magenta(&rgb[3 * (y * width + x)])) {
+                if (!length) left = x;
+                right = x;
+                length++;
                 continue;
             }
-            if (x < b.left) b.left = x;
-            if (x > b.right) b.right = x;
-            if (y < b.top) b.top = y;
-            if (y > b.bottom) b.bottom = y;
-            border_pixels++;
+            if (!length || (x < width && x - right <= 1)) continue;
+            const unsigned w = right - left + 1;
+            if (w >= min_width && 5 * length >= 4 * w) {
+                for (unsigned bottom = y + 2 * w / 7; bottom < height && bottom <= y + 2 * w / 5; bottom++) {
+                    const bounds_t candidate = {left, right, y, bottom};
+                    unsigned horizontal = 0, vertical = 0;
+                    for (unsigned grid_x = 4; grid_x < PLATE_GRID_WIDTH - 4; grid_x += 4) {
+                        horizontal += magenta(cell(rgb, width, candidate, grid_x, 0));
+                        horizontal += magenta(cell(rgb, width, candidate, grid_x, PLATE_GRID_HEIGHT - 1));
+                    }
+                    if (horizontal < 13) continue;
+                    for (unsigned grid_y = 2; grid_y < PLATE_GRID_HEIGHT - 2; grid_y += 2) {
+                        vertical += magenta(cell(rgb, width, candidate, 0, grid_y));
+                        vertical += magenta(cell(rgb, width, candidate, PLATE_GRID_WIDTH - 1, grid_y));
+                    }
+                    if (vertical < 5) continue;
+                    unsigned paper = 0;
+                    for (unsigned grid_x = 8; grid_x < 40; grid_x += 12) {
+                        const uint8_t *upper = cell(rgb, width, candidate, grid_x, 2);
+                        const uint8_t *lower = cell(rgb, width, candidate, grid_x, 11);
+                        paper += !magenta(upper) && luminance(upper) >= 72;
+                        paper += !magenta(lower) && luminance(lower) >= 72;
+                    }
+                    if (paper < 4) continue;
+                    const unsigned target_height = (w + 1) / 3;
+                    const unsigned h = bottom - y + 1;
+                    const unsigned error = h > target_height ? h - target_height : target_height - h;
+                    const unsigned score = 4 * horizontal + 4 * vertical + 2 * paper;
+                    if (score > error && score - error > best) {
+                        best = score - error;
+                        *border = candidate;
+                    }
+                }
+            }
+            length = 0;
         }
     }
-    if (!border_pixels || !b.left || !b.top || b.right + 1 == width || b.bottom + 1 == height) {
-        return false;
-    }
-    const unsigned w = b.right - b.left + 1, h = b.bottom - b.top + 1;
-    if (w < 55 || h < 17 || 10 * w < 26 * h || 10 * w > 35 * h) {
-        return false;
-    }
+    return best != 0;
+}
 
-    unsigned magenta_samples = 0;
-    for (unsigned x = 3; x < PLATE_GRID_WIDTH - 3; x += 4) {
-        magenta_samples += magenta(cell(rgb, width, b, x, 0));
-        magenta_samples += magenta(cell(rgb, width, b, x, PLATE_GRID_HEIGHT - 1));
-    }
-    if (magenta_samples < 12) {
+bool plate_read(const uint8_t *rgb, unsigned width, unsigned height, plate_reading_t *reading)
+{
+    bounds_t b;
+    if (width < 96 || !find_border(rgb, width, height, &b)) {
         return false;
     }
 
@@ -122,16 +149,28 @@ bool plate_read(const uint8_t *rgb, unsigned width, unsigned height, plate_readi
         white += luminance(cell(rgb, width, b, 3 + i * 6, 11));
     }
     white /= 2 * PLATE_LENGTH;
-    if (white < 120) {
-        return false;
+    *reading = (plate_reading_t){
+        .x_percent = 50 * (b.left + b.right + 1) / width,
+        .y_percent = 50 * (b.top + b.bottom + 1) / height,
+        .box = {
+            .left = PLATE_COORD_SCALE * b.left / width,
+            .top = PLATE_COORD_SCALE * b.top / height,
+            .right = PLATE_COORD_SCALE * (b.right + 1) / width,
+            .bottom = PLATE_COORD_SCALE * (b.bottom + 1) / height,
+        },
+        .visible_text = "??????",
+        .full_layout = true,
+    };
+    if (white < 85) {
+        return true;
     }
-    unsigned best = UINT32_MAX;
-    bool ambiguous = false;
+
+    unsigned best = 0;
     for (int dy = -2; dy <= 2; dy += 2) {
         for (int dx = -2; dx <= 2; dx += 2) {
             char text[PLATE_LENGTH + 1] = {0};
-            unsigned score = 0, i;
-            for (i = 0; i < PLATE_LENGTH; i++) {
+            unsigned score = 0, recognized = 0;
+            for (unsigned i = 0; i < PLATE_LENGTH; i++) {
                 uint8_t pattern[7] = {0};
                 for (unsigned y = 0; y < 7; y++) {
                     for (unsigned x = 0; x < 5; x++) {
@@ -141,59 +180,24 @@ bool plate_read(const uint8_t *rgb, unsigned width, unsigned height, plate_readi
                         }
                     }
                 }
-                text[i] = i < 3 ? read_glyph(pattern, 0, 26, &score) :
-                                   read_glyph(pattern, 26, 36, &score);
-                if (!text[i]) break;
+                const char glyph = i < 3 ? read_glyph(pattern, 0, 26, &score) :
+                                           read_glyph(pattern, 26, 36, &score);
+                text[i] = glyph ? glyph : '?';
+                recognized += glyph != 0;
             }
-            if (i == PLATE_LENGTH && score < best) {
-                best = score;
-                ambiguous = false;
-                memcpy(reading->text, text, sizeof(text));
-            } else if (i == PLATE_LENGTH && score == best && strcmp(text, reading->text)) {
-                ambiguous = true;
+            const unsigned quality = 256 * recognized + (256 - score);
+            if (quality > best) {
+                best = quality;
+                memcpy(reading->visible_text, text, sizeof(text));
+            } else if (quality == best) {
+                for (unsigned i = 0; i < PLATE_LENGTH; i++) {
+                    if (reading->visible_text[i] != text[i]) reading->visible_text[i] = '?';
+                }
             }
         }
     }
-    if (best == UINT32_MAX || ambiguous) {
-        return false;
+    if (!strchr(reading->visible_text, '?')) {
+        strcpy(reading->text, reading->visible_text);
     }
-    reading->y_percent = 50 * (b.top + b.bottom + 1) / height;
     return true;
-}
-
-void plate_track(plate_tracker_t *t, const plate_reading_t *reading,
-                 uint64_t frame_ms, uint32_t ns_red_period)
-{
-    if (frame_ms - t->log.seen_ms > 1500 || strcmp(t->tracked, reading->text)) {
-        memcpy(t->tracked, reading->text, sizeof(t->tracked));
-        t->above_samples = 0;
-        t->below_samples = 0;
-        t->crossed = false;
-    }
-    t->log.last = *reading;
-    t->log.seen_ms = frame_ms;
-    if (t->crossed) {
-        return;
-    }
-    if (reading->y_percent <= 46) {
-        if (t->above_samples < 2) t->above_samples++;
-        t->above_red_period = ns_red_period;
-        t->below_samples = 0;
-    } else if (reading->y_percent >= 54) {
-        if (t->above_samples < 2) {
-            t->crossed = true;
-            return;
-        }
-        if (!t->below_samples++) {
-            t->candidate_period = t->above_red_period == ns_red_period ? ns_red_period : 0;
-            t->crossing_ms = frame_ms;
-            return;
-        }
-        t->crossed = true;
-        if (t->candidate_period && t->candidate_period == ns_red_period) {
-            plate_event_t *event = &t->log.events[t->log.total++ % PLATE_HISTORY];
-            memcpy(event->text, reading->text, sizeof(event->text));
-            event->time_ms = t->crossing_ms;
-        }
-    }
 }

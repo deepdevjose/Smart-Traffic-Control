@@ -1,5 +1,5 @@
 #include "vision.h"
-#include "plate.h"
+#include "plate_card.h"
 #include "diagnostics.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -10,18 +10,19 @@
 #include "freertos/task.h"
 #include "jpeg_decoder.h"
 
-enum { DECODE_CAPACITY = 64 * 1024, SCRATCH_SIZE = 8 * 1024 };
+enum { DECODE_CAPACITY = 128 * 1024, SCRATCH_SIZE = 8 * 1024 };
 
 static portMUX_TYPE metrics_lock = portMUX_INITIALIZER_UNLOCKED;
 static vision_metrics_t metrics = { .error = ESP_ERR_INVALID_STATE };
 static portMUX_TYPE plate_lock = portMUX_INITIALIZER_UNLOCKED;
-static plate_log_t plate_log;
+static vision_plate_t latest_plate;
 static TaskHandle_t task;
 static atomic_bool enabled = true;
 static uint8_t *jpeg;
 static uint8_t *rgb;
 static uint8_t *input;
 static void *scratch;
+static plate_card_workspace_t *card_workspace;
 
 static void publish(const vision_metrics_t *result)
 {
@@ -38,10 +39,10 @@ vision_metrics_t vision_metrics(void)
     return result;
 }
 
-plate_log_t vision_plate_log(void)
+vision_plate_t vision_plate(void)
 {
     portENTER_CRITICAL(&plate_lock);
-    const plate_log_t snapshot = plate_log;
+    const vision_plate_t snapshot = latest_plate;
     portEXIT_CRITICAL(&plate_lock);
     return snapshot;
 }
@@ -100,12 +101,24 @@ static uint8_t prepare_roi(const uint8_t *rgb, unsigned width, unsigned height, 
     return luma / (scaled_width * scaled_height);
 }
 
+static unsigned recognized_characters(const plate_reading_t *plate)
+{
+    unsigned count = 0;
+    for (const char *glyph = plate->visible_text; *glyph; glyph++) {
+        count += *glyph != '?';
+    }
+    return count;
+}
+
 static void vision_task(void *context)
 {
     vision_metrics_t result = { .error = ESP_OK };
     publish(&result);
     uint32_t last_sequence = 0;
-    plate_tracker_t tracker = {0};
+    vision_plate_t observation = {0};
+    uint64_t last_detail_scan = 0;
+    uint64_t last_live_text_ms = 0;
+    bool needs_detail = true;
     for (;;) {
         xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY);
         if (!atomic_load(&enabled)) {
@@ -115,8 +128,8 @@ static void vision_task(void *context)
 
         const uint32_t previous = last_sequence;
         const int64_t started = esp_timer_get_time();
-        camera_frame_info_t info;
-        const size_t size = camera_copy_jpeg(jpeg, &last_sequence, &info);
+        uint64_t frame_ms;
+        const size_t size = camera_copy_jpeg(jpeg, &last_sequence, &frame_ms);
         const int64_t copied_at = esp_timer_get_time();
         if (!size) {
             continue;
@@ -124,13 +137,18 @@ static void vision_task(void *context)
         if (previous) {
             result.skipped += last_sequence - previous - 1;
         }
+        const camera_result_t camera = camera_result();
+        const bool detail = needs_detail && camera.width && camera.height &&
+            (size_t)((camera.width + 1) / 2) * ((camera.height + 1) / 2) <= CARD_IMAGE_CAPACITY &&
+            frame_ms - last_detail_scan >= 700;
+        if (detail) last_detail_scan = frame_ms;
         esp_jpeg_image_cfg_t cfg = {
             .indata = jpeg,
             .indata_size = size,
             .outbuf = rgb,
             .outbuf_size = DECODE_CAPACITY,
             .out_format = JPEG_IMAGE_FORMAT_RGB888,
-            .out_scale = JPEG_IMAGE_SCALE_1_4,
+            .out_scale = detail ? JPEG_IMAGE_SCALE_1_2 : JPEG_IMAGE_SCALE_1_4,
             .advanced = { .working_buffer = scratch, .working_buffer_size = SCRATCH_SIZE },
         };
         esp_jpeg_image_output_t decoded;
@@ -148,11 +166,24 @@ static void vision_task(void *context)
             result.jpeg_copy_total_us += result.jpeg_copy_us;
             result.decode_total_us += result.decode_us;
             result.roi_preprocess_total_us += result.roi_preprocess_us;
-            plate_reading_t plate;
-            if (plate_read(rgb, decoded.width, decoded.height, &plate)) {
-                plate_track(&tracker, &plate, info.time_ms, info.ns_red_period);
+            plate_reading_t plate = {0};
+            const bool found = plate_read(rgb, decoded.width, decoded.height, &plate) ||
+                plate_card_read(rgb, decoded.width, decoded.height, card_workspace, &plate);
+            if (!detail) needs_detail = !found || !plate.text[0];
+            if (found) {
+                const plate_reading_t previous_read = observation.reading;
+                if (frame_ms - last_live_text_ms < 1100 &&
+                    abs((int)previous_read.x_percent - (int)plate.x_percent) <= 12 &&
+                    abs((int)previous_read.y_percent - (int)plate.y_percent) <= 20 &&
+                    recognized_characters(&previous_read) > recognized_characters(&plate)) {
+                    strcpy(plate.visible_text, previous_read.visible_text);
+                    strcpy(plate.text, previous_read.text);
+                } else {
+                    last_live_text_ms = frame_ms;
+                }
+                observation = (vision_plate_t){.reading = plate, .time_ms = frame_ms};
                 portENTER_CRITICAL(&plate_lock);
-                plate_log = tracker.log;
+                latest_plate = observation;
                 portEXIT_CRITICAL(&plate_lock);
             }
             const int64_t end = esp_timer_get_time();
@@ -177,6 +208,7 @@ esp_err_t vision_start(void)
     rgb = heap_caps_malloc(DECODE_CAPACITY, psram);
     input = heap_caps_malloc(VISION_INPUT_SIDE * VISION_INPUT_SIDE, psram);
     scratch = heap_caps_malloc(SCRATCH_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    card_workspace = heap_caps_malloc(sizeof(*card_workspace), psram);
     if (jpeg && rgb && input && scratch &&
         xTaskCreate(vision_task, "vision_task", 4096, NULL, 2, &task) == pdPASS) {
         return ESP_OK;
@@ -185,6 +217,7 @@ esp_err_t vision_start(void)
     free(rgb);
     free(input);
     free(scratch);
+    free(card_workspace);
     const vision_metrics_t failure = { .error = ESP_ERR_NO_MEM };
     publish(&failure);
     return ESP_ERR_NO_MEM;
