@@ -222,15 +222,58 @@
     uvc_error: 'Camera error', uvc_recovery: 'Camera recovered'
   };
 
-  function evidenceLink(event) {
-    if (!event.evidence_available || !Number.isSafeInteger(event.event_id) || event.event_id <= 0) return '—';
+  const evidenceViewer = element('evidence-viewer');
+  const evidenceImage = element('evidence-viewer-image');
+  const evidenceStatus = element('evidence-viewer-status');
+  const evidenceDirectLink = element('evidence-viewer-link');
+  let renderedSnapshots;
+
+  evidenceImage.addEventListener('load', () => {
+    if (!evidenceViewer.open) return;
+    evidenceImage.hidden = false;
+    evidenceStatus.hidden = true;
+  });
+  evidenceImage.addEventListener('error', () => {
+    if (!evidenceViewer.open) return;
+    evidenceImage.hidden = true;
+    evidenceStatus.hidden = false;
+    evidenceStatus.textContent = 'The snapshot is unavailable or has expired.';
+  });
+  evidenceViewer.addEventListener('close', () => {
+    if (!evidenceViewer.open) evidenceImage.removeAttribute('src');
+  });
+
+  function evidenceLink(photo) {
+    if (!/^\/api\/analytics\?view=evidence&(?:id=\d+|session=\d+&time=\d+)$/.test(photo.evidence_ref)) return '—';
     const link = document.createElement('a');
-    link.href = '/api/analytics?view=evidence&id=' + event.event_id;
-    link.target = '_blank';
-    link.rel = 'noopener';
+    const time = photo.timestamp_utc === null ? '' : localDate.format(photo.timestamp_utc);
+    link.href = photo.evidence_ref;
+    link.className = 'evidence-link';
     link.textContent = 'View snapshot';
-    link.setAttribute('aria-label', 'View snapshot for event ' + event.event_id);
+    link.setAttribute('aria-label', time ? 'View snapshot from ' + time : 'View crossing snapshot');
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      set('evidence-viewer-time', time ? 'North–South · ' + time : 'North–South');
+      evidenceImage.hidden = true;
+      evidenceStatus.hidden = false;
+      evidenceStatus.textContent = 'Loading snapshot.';
+      evidenceDirectLink.href = link.href;
+      evidenceViewer.showModal();
+      evidenceImage.src = link.href;
+    });
     return link;
+  }
+
+  function renderSnapshots(snapshots, clockSynced) {
+    if (renderedSnapshots !== snapshots) {
+      populate('analytics-snapshots', snapshots.slice().sort((a, b) => b.timestamp_utc - a.timestamp_utc)
+        .map(photo => [localDate.format(photo.timestamp_utc), evidenceLink(photo)]));
+      renderedSnapshots = snapshots;
+    }
+    element('analytics-evidence-list').hidden = !snapshots.length;
+    element('analytics-evidence-empty').hidden = Boolean(snapshots.length);
+    set('analytics-evidence-empty', clockSynced ? 'No crossing snapshots are available.' : 'Waiting for clock synchronization.');
   }
 
   function render(meta, bins, events) {
@@ -299,7 +342,7 @@
       names[event.event_type] || event.event_type,
       event.approach === 'north_south' ? 'N–S' : event.approach === 'east_west' ? 'E–W' : '—',
       event.signal_state === 'off' ? '—' : event.signal_state,
-      evidenceLink(event)
+      event.evidence_available ? evidenceLink(event) : '—'
     ]));
   }
 
@@ -309,17 +352,23 @@
     try {
       const meta = await fetchData();
       if (!meta.clock_synced) await syncClock();
+      const evidenceChanged = !cached || meta.session !== cached.session ||
+        meta.evidence_revision !== cached.evidenceRevision || meta.clock_synced !== cached.clockSynced;
+      const snapshots = evidenceChanged ? await fetchData('snapshots') : cached.snapshots;
       if (!cached || meta.last_id !== cached.lastId || meta.session !== cached.session) {
         const bins = await fetchData('bins');
         const events = await fetchData('events');
-        cached = {lastId: meta.last_id, session: meta.session, bins, events,
-          evidenceRevision: meta.evidence_revision, clockSynced: meta.clock_synced};
-      } else if (meta.evidence_revision !== cached.evidenceRevision || meta.clock_synced !== cached.clockSynced) {
+        cached = {lastId: meta.last_id, session: meta.session, bins, events};
+      } else if (evidenceChanged) {
         cached.events = await fetchData('events');
-        cached.evidenceRevision = meta.evidence_revision;
-        cached.clockSynced = meta.clock_synced;
       }
-      if (!illustrative) render(meta, cached.bins, cached.events);
+      cached.snapshots = snapshots;
+      cached.evidenceRevision = meta.evidence_revision;
+      cached.clockSynced = meta.clock_synced;
+      if (!illustrative) {
+        renderSnapshots(snapshots, meta.clock_synced);
+        render(meta, cached.bins, cached.events);
+      }
     } catch {
       if (!illustrative) set('analytics-status', 'The analytics log is temporarily unavailable.');
     } finally {
@@ -332,6 +381,7 @@
     element('analytics-live').setAttribute('aria-pressed', String(!example));
     element('analytics-example').setAttribute('aria-pressed', String(example));
     element('analytics-live-details').hidden = example;
+    element('analytics-evidence-link').hidden = example;
     element('analytics-export').hidden = example;
     element('analytics-period').disabled = example;
     if (example) showIllustrative();

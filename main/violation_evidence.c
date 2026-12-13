@@ -22,7 +22,6 @@
 #include "jpeg_decoder.h"
 
 enum {
-    EVIDENCE_FILES = 48,
     EVIDENCE_QUOTA = 768 * 1024,
     IMAGE_WIDTH = 240,
     IMAGE_HEIGHT = 160,
@@ -50,7 +49,7 @@ typedef struct {
 static const char *const TAG = "evidence";
 static SemaphoreHandle_t catalog_lock;
 static QueueHandle_t requests;
-static evidence_file_t catalog[EVIDENCE_FILES];
+static evidence_file_t catalog[EVIDENCE_FILE_LIMIT];
 static char directory[32], temporary[56];
 static unsigned count;
 static size_t used_bytes;
@@ -105,7 +104,7 @@ static void expire_files(uint64_t now)
 
 static bool make_space(size_t size)
 {
-    while (count == EVIDENCE_FILES || used_bytes + size > EVIDENCE_QUOTA) {
+    while (count == EVIDENCE_FILE_LIMIT || used_bytes + size > EVIDENCE_QUOTA) {
         unsigned oldest = 0;
         for (unsigned i = 1; i < count; i++) {
             if (catalog[i].event_utc_ms < catalog[oldest].event_utc_ms) oldest = i;
@@ -345,6 +344,24 @@ bool evidence_bench_clear(void)
 uint32_t evidence_revision(void)
 {
     return atomic_load(&revision);
+}
+
+int evidence_list(evidence_snapshot_t snapshots[EVIDENCE_FILE_LIMIT])
+{
+    const uint64_t now = utc_now();
+    if (!now || !atomic_load(&catalog_loaded)) return 0;
+    if (xSemaphoreTake(catalog_lock, pdMS_TO_TICKS(150)) != pdTRUE) return -1;
+    int length = 0;
+    for (unsigned i = 0; i < count; i++) {
+        const evidence_file_t *entry = &catalog[i];
+        if (entry->session && evidence_visible(now, entry->event_utc_ms)) {
+            snapshots[length++] = (evidence_snapshot_t){
+                .key = file_key(entry), .utc_ms = entry->event_utc_ms,
+            };
+        }
+    }
+    xSemaphoreGive(catalog_lock);
+    return length;
 }
 
 bool evidence_available(evidence_key_t key)

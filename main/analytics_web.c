@@ -1,6 +1,7 @@
 #include "analytics_web.h"
 #include "traffic_analytics.h"
 #include "violation_evidence.h"
+#include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -171,20 +172,59 @@ static esp_err_t send_events(httpd_req_t *request, const analytics_status_t *sta
     return err == ESP_OK && !csv ? httpd_resp_sendstr_chunk(request, "]") : err;
 }
 
+static esp_err_t send_snapshots(httpd_req_t *request)
+{
+    evidence_snapshot_t *snapshots = malloc(EVIDENCE_FILE_LIMIT * sizeof(*snapshots));
+    if (!snapshots) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Evidence list unavailable");
+    }
+    const int count = evidence_list(snapshots);
+    if (count < 0) {
+        free(snapshots);
+        httpd_resp_set_status(request, "503 Service Unavailable");
+        return httpd_resp_sendstr(request, "Evidence list temporarily unavailable");
+    }
+    esp_err_t err = httpd_resp_sendstr_chunk(request, "[");
+    for (int i = 0; i < count && err == ESP_OK; i++) {
+        const evidence_snapshot_t *photo = &snapshots[i];
+        char line[168];
+        snprintf(line, sizeof(line),
+                 "%s{\"timestamp_utc\":%" PRIu64 ",\"evidence_ref\":\"/api/analytics?view=evidence&session=%" PRIu32
+                 "&time=%" PRIu64 "\"}", i ? "," : "", photo->utc_ms, photo->key.session, photo->key.event_ms);
+        err = httpd_resp_sendstr_chunk(request, line);
+    }
+    free(snapshots);
+    if (err == ESP_OK) err = httpd_resp_sendstr_chunk(request, "]");
+    return err == ESP_OK ? httpd_resp_send_chunk(request, NULL, 0) : err;
+}
+
+static bool read_number(const char *query, const char *name, uint64_t *value)
+{
+    char digits[21];
+    if (httpd_query_key_value(query, name, digits, sizeof(digits)) != ESP_OK ||
+        !digits[0] || strspn(digits, "0123456789") != strlen(digits)) return false;
+    errno = 0;
+    *value = strtoull(digits, NULL, 10);
+    return errno == 0;
+}
+
 static esp_err_t send_evidence(httpd_req_t *request, const char *query)
 {
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-    char value[12];
-    if (httpd_query_key_value(query, "id", value, sizeof(value)) != ESP_OK ||
-        !value[0] || strspn(value, "0123456789") != strlen(value)) {
-        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid event identifier");
+    evidence_key_t key;
+    uint64_t id, session, time;
+    if (read_number(query, "id", &id)) {
+        analytics_event_t event;
+        if (!id || id > UINT32_MAX || analytics_read_events(id, &event, 1) != 1 || event.kind != EVENT_CROSSING) {
+            return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable");
+        }
+        key = (evidence_key_t){.session = event.session, .event_ms = event.uptime_ms};
+    } else if (read_number(query, "session", &session) && session && session <= UINT32_MAX &&
+               read_number(query, "time", &time)) {
+        key = (evidence_key_t){.session = session, .event_ms = time};
+    } else {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid evidence reference");
     }
-    const uint64_t id = strtoull(value, NULL, 10);
-    analytics_event_t event;
-    if (!id || id > UINT32_MAX || analytics_read_events(id, &event, 1) != 1 || event.kind != EVENT_CROSSING) {
-        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable");
-    }
-    const evidence_key_t key = {.session = event.session, .event_ms = event.uptime_ms};
     if (!evidence_available(key)) {
         return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable or expired");
     }
@@ -208,7 +248,7 @@ static esp_err_t send_evidence(httpd_req_t *request, const char *query)
 
 static esp_err_t show_analytics(httpd_req_t *request)
 {
-    char query[48], view[12] = {0};
+    char query[72], view[12] = {0};
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK) {
         httpd_query_key_value(query, "view", view, sizeof(view));
     }
@@ -216,6 +256,7 @@ static esp_err_t show_analytics(httpd_req_t *request)
     const bool csv = !strcmp(view, "csv");
     httpd_resp_set_type(request, csv ? "text/csv; charset=utf-8" : "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    if (!strcmp(view, "snapshots")) return send_snapshots(request);
     if (csv) httpd_resp_set_hdr(request, "Content-Disposition", "attachment; filename=traffic-events.csv");
     const analytics_status_t status = analytics_status();
     esp_err_t err;

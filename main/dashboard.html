@@ -169,6 +169,13 @@ main{padding-block:26px 40px}
 .analytics-svg .plot-target:focus{outline:none;stroke:var(--accent);stroke-width:1;fill:#086b5b0d}
 .analytics-detail{padding:6px 16px 13px}
 .analytics-table{min-width:435px}
+.evidence-link{color:var(--accent);font-weight:650;text-underline-offset:2px}
+.evidence-panel{scroll-margin-top:16px}
+.evidence-dialog{width:min(520px,calc(100% - 28px));max-height:90vh;padding:0;color:var(--ink)}
+.evidence-dialog::backdrop{background:#102536a8}
+.evidence-dialog .panel-head{border-bottom:1px solid var(--border)}
+.evidence-preview{padding:16px;display:grid;gap:12px;justify-items:start}
+.evidence-preview img{display:block;width:100%;max-height:52vh;object-fit:contain;background:var(--canvas);border-radius:6px}
 @media(max-width:790px){.analytics-plots{grid-template-columns:1fr}}
 @media(max-width:640px){.analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
@@ -266,6 +273,7 @@ main{padding-block:26px 40px}
         <button id="analytics-live" type="button" aria-pressed="true">Live data</button>
         <button id="analytics-example" type="button" aria-pressed="false">Illustrative</button>
       </div>
+      <a class="action" id="analytics-evidence-link" href="#analytics-evidence">Evidence</a>
       <a class="action" id="analytics-export" href="/api/analytics?view=csv" download="traffic-events.csv">Export events CSV</a>
     </div>
   </div>
@@ -293,6 +301,14 @@ main{padding-block:26px 40px}
     <p class="detail analytics-detail" id="analytics-comparison"></p>
   </section>
   <div id="analytics-live-details">
+  <section class="panel analytics-section evidence-panel" id="analytics-evidence" tabindex="-1" aria-labelledby="analytics-evidence-title">
+    <div class="panel-head"><div><h2 id="analytics-evidence-title">Crossing evidence</h2><p>North–South snapshots are available for up to 24 hours.</p></div></div>
+    <p class="events-empty" id="analytics-evidence-empty">Loading snapshots.</p>
+    <div class="table-scroll" id="analytics-evidence-list" hidden><table class="violation-table">
+      <thead><tr><th scope="col">Event time</th><th scope="col">Evidence link</th></tr></thead>
+      <tbody id="analytics-snapshots"></tbody>
+    </table></div>
+  </section>
   <section class="panel analytics-section" aria-labelledby="analytics-control-title">
     <div class="panel-head"><div><h2 id="analytics-control-title">Controller and emergency requests</h2><p>Simulated arrivals are reported separately from physical detections.</p></div></div>
     <div class="table-scroll"><table class="violation-table analytics-table">
@@ -358,6 +374,17 @@ main{padding-block:26px 40px}
   <p id="notice" class="detail" role="status"></p>
 </div>
 </main>
+<dialog class="panel evidence-dialog" id="evidence-viewer" aria-labelledby="evidence-viewer-title">
+  <div class="panel-head">
+    <div><h2 id="evidence-viewer-title">Crossing snapshot</h2><p id="evidence-viewer-time"></p></div>
+    <form method="dialog"><button class="action" autofocus>Close</button></form>
+  </div>
+  <div class="evidence-preview">
+    <p class="detail" id="evidence-viewer-status" role="status"></p>
+    <img id="evidence-viewer-image" alt="Camera snapshot of the North–South approach" hidden>
+    <a class="evidence-link" id="evidence-viewer-link" target="_blank" rel="noopener">Open image link</a>
+  </div>
+</dialog>
 <script>
 const byId = (id) => document.getElementById(id);
 const set = (id, value) => {
