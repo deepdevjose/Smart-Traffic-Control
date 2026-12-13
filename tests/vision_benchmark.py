@@ -2,13 +2,14 @@
 
 import argparse
 import json
+import sys
 import threading
 import time
 import urllib.request
 from urllib.parse import urlsplit, urlunsplit
 
 
-def run(base_url, seconds):
+def run(base_url, seconds, repeats=1):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     address = urlsplit(base_url)
     stream_url = urlunsplit((address.scheme, f"{address.hostname}:81", "/stream", "", ""))
@@ -49,14 +50,20 @@ def run(base_url, seconds):
         frames = end["stream_frames_sent"] - start["stream_frames_sent"]
         if end["enabled"] != enabled or not frames or bool(processed) != enabled:
             raise RuntimeError(f"Unexpected counters during measurement: {end}")
-        pipeline_us = end["pipeline_total_us"] - start["pipeline_total_us"]
+        def mean_time(stage):
+            key = f"{stage}_total_us"
+            return round((end[key] - start[key]) / processed) if processed else None
         return {
             "elapsed_s": round(elapsed, 2),
             "stream_fps": round(frames / elapsed, 2),
             "processed_frames": processed,
+            "vision_fps": round(processed / elapsed, 2),
             "skipped_frames": end["skipped"] - start["skipped"],
             "decode_errors": end["decode_errors"] - start["decode_errors"],
-            "mean_pipeline_us": round(pipeline_us / processed) if processed else None,
+            "mean_jpeg_copy_us": mean_time("jpeg_copy"),
+            "mean_decode_us": mean_time("decode"),
+            "mean_roi_preprocess_us": mean_time("roi_preprocess"),
+            "mean_pipeline_us": mean_time("pipeline"),
             "internal_free_bytes": end["internal_free"],
             "internal_largest_bytes": end["internal_largest"],
             "psram_free_bytes": end["psram_free"],
@@ -69,10 +76,21 @@ def run(base_url, seconds):
     try:
         if not ready.wait(6) or errors:
             raise RuntimeError(f"Could not start video: {errors}")
-        result = {"paused": measure(False), "running": measure(True)}
+        result = []
+        for run_number in range(repeats):
+            # Alternate the order so drift does not always favor the same condition.
+            order = (False, True) if run_number % 2 == 0 else (True, False)
+            pair = {}
+            for enabled in order:
+                condition = "running" if enabled else "paused"
+                pair[condition] = measure(enabled)
+                if repeats > 1:
+                    print(f"Trial {run_number + 1}/{repeats}, {condition}: {pair[condition]}",
+                          file=sys.stderr, flush=True)
+            result.append(pair)
         if errors:
             raise RuntimeError(f"Video was interrupted: {errors}")
-        return result
+        return result[0] if repeats == 1 else result
     finally:
         stop.set()
         try:
@@ -85,7 +103,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://192.168.4.1")
     parser.add_argument("--seconds", type=float, default=10)
+    parser.add_argument("--repeats", type=int, default=1)
     args = parser.parse_args()
     if args.seconds < 1:
         parser.error("--seconds must be at least 1")
-    print(json.dumps(run(args.url, args.seconds), indent=2))
+    if args.repeats < 1:
+        parser.error("--repeats must be at least 1")
+    print(json.dumps(run(args.url, args.seconds, args.repeats), indent=2))

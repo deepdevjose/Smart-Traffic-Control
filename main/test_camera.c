@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -20,6 +21,8 @@ static size_t jpeg_size;
 static uint32_t jpeg_sequence;
 static int64_t jpeg_time_us;
 static atomic_bool disconnected;
+static atomic_int transfer_error;
+static const char *const TAG = "camera";
 static int64_t last_frame_us;
 static camera_result_t latest = { .phase = CAMERA_WAITING };
 
@@ -44,13 +47,33 @@ static void stream_event(const uvc_host_stream_event_data_t *event, void *ctx)
         atomic_store(&disconnected, true);
     }
     if (event->type == UVC_HOST_TRANSFER_ERROR) {
-        set_phase(CAMERA_FAILED, event->transfer_error.error);
+        atomic_store(&transfer_error, event->transfer_error.error);
     }
 }
 
+#ifdef SMART_TRAFFIC_TEST_UVC_STALL
+static bool inject_frame_loss(void)
+{
+    static unsigned frames;
+    static int64_t loss_until;
+    const int64_t now = esp_timer_get_time();
+    if (frames < 20 && ++frames == 20) {
+        loss_until = now + 4500000;
+        ESP_LOGI(TAG, "Injecting a 4.5 s loss of frames");
+    }
+    return now < loss_until;
+}
+#endif
+
 static bool frame_received(const uvc_host_frame_t *frame, void *ctx)
 {
-    if (frame->data_len >= 4 && frame->data[0] == 0xff && frame->data[1] == 0xd8 &&
+#ifdef SMART_TRAFFIC_TEST_UVC_STALL
+    if (inject_frame_loss()) {
+        return true;
+    }
+#endif
+    if (!atomic_load(&disconnected) && atomic_load(&transfer_error) == ESP_OK &&
+        frame->data_len >= 4 && frame->data[0] == 0xff && frame->data[1] == 0xd8 &&
         frame->data[frame->data_len - 2] == 0xff && frame->data[frame->data_len - 1] == 0xd9) {
         const int64_t now = esp_timer_get_time();
         portENTER_CRITICAL(&lock);
@@ -111,16 +134,64 @@ static esp_err_t select_format(const uvc_host_driver_event_data_t *event,
     return err;
 }
 
+static void clear_cached_frame(void)
+{
+    if (jpeg && xSemaphoreTake(jpeg_lock, portMAX_DELAY) == pdTRUE) {
+        jpeg_size = 0;
+        xSemaphoreGive(jpeg_lock);
+    }
+}
+
+static bool device_present(uint8_t address)
+{
+    uint8_t addresses[16];
+    int count = 0;
+    if (usb_host_device_addr_list_fill(sizeof(addresses), addresses, &count) != ESP_OK) {
+        return false;
+    }
+    for (int i = 0; i < count; i++) {
+        if (addresses[i] == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static esp_err_t watch_stream(void)
+{
+    const int64_t started_us = esp_timer_get_time();
+    while (!atomic_load(&disconnected)) {
+        const esp_err_t failure = atomic_load(&transfer_error);
+        if (failure != ESP_OK) {
+            return failure;
+        }
+        const camera_result_t snapshot = camera_result();
+        if (snapshot.phase == CAMERA_FAILED) {
+            return snapshot.error;
+        }
+        if (!snapshot.frames && esp_timer_get_time() - started_us >= 5000000) {
+            return ESP_ERR_TIMEOUT;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 static void camera_task(void *ctx)
 {
+    uvc_host_driver_event_data_t event;
+    TickType_t retry_delay = portMAX_DELAY;
     for (;;) {
-        uvc_host_driver_event_data_t event;
-        xQueueReceive(devices, &event, portMAX_DELAY);
-        if (jpeg && xSemaphoreTake(jpeg_lock, portMAX_DELAY) == pdTRUE) {
-            jpeg_size = 0;
-            xSemaphoreGive(jpeg_lock);
+        if (xQueueReceive(devices, &event, retry_delay) == pdTRUE) {
+            retry_delay = pdMS_TO_TICKS(500);
+        } else if (!device_present(event.device_connected.dev_addr)) {
+            set_phase(CAMERA_WAITING, ESP_OK);
+            retry_delay = portMAX_DELAY;
+            continue;
         }
+        clear_cached_frame();
         atomic_store(&disconnected, false);
+        atomic_store(&transfer_error, ESP_OK);
         portENTER_CRITICAL(&lock);
         latest = (camera_result_t){ .phase = CAMERA_OPENING };
         portEXIT_CRITICAL(&lock);
@@ -150,22 +221,31 @@ static void camera_task(void *ctx)
             err = uvc_host_stream_start(stream);
         }
         if (err == ESP_OK) {
-            const int64_t started_us = esp_timer_get_time();
-            while (!atomic_load(&disconnected)) {
-                const camera_result_t snapshot = camera_result();
-                if (!snapshot.frames && esp_timer_get_time() - started_us > 5000000) {
-                    set_phase(CAMERA_FAILED, ESP_ERR_TIMEOUT);
-                }
-                vTaskDelay(pdMS_TO_TICKS(100));
+            err = watch_stream();
+        }
+        const bool had_frames = camera_result().frames != 0;
+        if (stream) {
+            // Retry closing a busy handle before starting a replacement session.
+            esp_err_t close_error;
+            while ((close_error = uvc_host_stream_close(stream)) != ESP_OK) {
+                set_phase(CAMERA_FAILED, close_error);
+                vTaskDelay(pdMS_TO_TICKS(500));
             }
         }
-        if (stream) {
-            uvc_host_stream_close(stream);
-        }
-        if (atomic_load(&disconnected)) {
+        clear_cached_frame();
+        if (atomic_load(&disconnected) || !device_present(event.device_connected.dev_addr)) {
             set_phase(CAMERA_WAITING, ESP_OK);
+            retry_delay = portMAX_DELAY;
         } else {
             set_phase(CAMERA_FAILED, err);
+            if (err == ESP_ERR_NOT_SUPPORTED) {
+                retry_delay = portMAX_DELAY;
+            } else if (had_frames) {
+                retry_delay = pdMS_TO_TICKS(500);
+            } else if (retry_delay < pdMS_TO_TICKS(4000)) {
+                retry_delay *= 2;
+            }
+            ESP_LOGW(TAG, "UVC session ended: %s", esp_err_to_name(err));
         }
     }
 }
@@ -243,7 +323,8 @@ camera_result_t camera_result(void)
 
 size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence)
 {
-    if (!jpeg || atomic_load(&disconnected) || xSemaphoreTake(jpeg_lock, 0) != pdTRUE) {
+    if (!jpeg || atomic_load(&disconnected) || atomic_load(&transfer_error) != ESP_OK ||
+        xSemaphoreTake(jpeg_lock, 0) != pdTRUE) {
         return 0;
     }
     size_t size = 0;

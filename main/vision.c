@@ -2,6 +2,7 @@
 #include "diagnostics.h"
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -40,6 +41,7 @@ bool vision_set_enabled(bool value)
         return false;
     }
     atomic_store(&enabled, value);
+    xTaskNotify(task, 1, eSetBits);
     return true;
 }
 
@@ -61,20 +63,30 @@ static uint8_t prepare_roi(const uint8_t *rgb, unsigned width, unsigned height, 
     // Exclude an eighth of each side and the top third.
     const unsigned left = width / 8, top = height / 3;
     const unsigned crop_width = width - 2 * left, crop_height = height - top;
-    for (unsigned y = 0; y < VISION_INPUT_SIDE; y++) {
-        const unsigned source_y = top + y * crop_height / VISION_INPUT_SIDE;
-        for (unsigned x = 0; x < VISION_INPUT_SIDE; x++) {
-            const unsigned source_x = left + x * crop_width / VISION_INPUT_SIDE;
+    const unsigned longest = crop_width > crop_height ? crop_width : crop_height;
+    unsigned scaled_width = crop_width * VISION_INPUT_SIDE / longest;
+    unsigned scaled_height = crop_height * VISION_INPUT_SIDE / longest;
+    if (!scaled_width) {
+        scaled_width = 1;
+    }
+    if (!scaled_height) {
+        scaled_height = 1;
+    }
+    const unsigned x_offset = (VISION_INPUT_SIDE - scaled_width) / 2;
+    const unsigned y_offset = (VISION_INPUT_SIDE - scaled_height) / 2;
+    memset(input, 0, VISION_INPUT_SIDE * VISION_INPUT_SIDE);
+    unsigned luma = 0;
+    for (unsigned y = 0; y < scaled_height; y++) {
+        const unsigned source_y = top + y * crop_height / scaled_height;
+        for (unsigned x = 0; x < scaled_width; x++) {
+            const unsigned source_x = left + x * crop_width / scaled_width;
             const uint8_t *pixel = &rgb[3 * (source_y * width + source_x)];
-            input[y * VISION_INPUT_SIDE + x] = (77 * pixel[0] + 150 * pixel[1] + 29 * pixel[2]) >> 8;
+            const uint8_t value = (77 * pixel[0] + 150 * pixel[1] + 29 * pixel[2]) >> 8;
+            input[(y + y_offset) * VISION_INPUT_SIDE + x + x_offset] = value;
+            luma += value;
         }
     }
-
-    unsigned luma = 0;
-    for (unsigned i = 0; i < VISION_INPUT_SIDE * VISION_INPUT_SIDE; i++) {
-        luma += input[i];
-    }
-    return luma / (VISION_INPUT_SIDE * VISION_INPUT_SIDE);
+    return luma / (scaled_width * scaled_height);
 }
 
 static void vision_task(void *context)
@@ -83,8 +95,7 @@ static void vision_task(void *context)
     publish(&result);
     uint32_t last_sequence = 0;
     for (;;) {
-        // Periodic wake also acquires a frame when enabling after a pause.
-        xTaskNotifyWait(0, UINT32_MAX, NULL, pdMS_TO_TICKS(200));
+        xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY);
         if (!atomic_load(&enabled)) {
             last_sequence = 0;
             continue;
@@ -93,6 +104,7 @@ static void vision_task(void *context)
         const uint32_t previous = last_sequence;
         const int64_t started = esp_timer_get_time();
         const size_t size = camera_copy_jpeg(jpeg, &last_sequence);
+        const int64_t copied_at = esp_timer_get_time();
         if (!size) {
             continue;
         }
@@ -118,7 +130,11 @@ static void vision_task(void *context)
             result.decoded_width = decoded.width;
             result.decoded_height = decoded.height;
             result.decode_us = decoded_at - decode_start;
-            result.preprocess_us = end - decoded_at;
+            result.jpeg_copy_us = copied_at - started;
+            result.roi_preprocess_us = end - decoded_at;
+            result.jpeg_copy_total_us += result.jpeg_copy_us;
+            result.decode_total_us += result.decode_us;
+            result.roi_preprocess_total_us += result.roi_preprocess_us;
             const uint32_t elapsed = end - started;
             result.pipeline_total_us += elapsed;
             if (elapsed > result.pipeline_max_us) {
@@ -129,7 +145,6 @@ static void vision_task(void *context)
             result.decode_errors++;
         }
         publish(&result);
-        vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
 

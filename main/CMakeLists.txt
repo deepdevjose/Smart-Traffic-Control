@@ -5,3 +5,7 @@ idf_component_register(
     PRIV_REQUIRES esp_driver_gpio esp_driver_spi esp_driver_rmt esp_wifi
                   esp_event esp_netif nvs_flash esp_http_server esp_timer
     EMBED_FILES "dashboard.html")
+
+if(SMART_TRAFFIC_TEST_UVC_STALL)
+    set_property(SOURCE "test_camera.c" APPEND PROPERTY COMPILE_DEFINITIONS SMART_TRAFFIC_TEST_UVC_STALL)
+endif()

@@ -38,17 +38,23 @@ Conecta un teléfono o computadora a **Smart-Traffic-Lab** con la contraseña **
 
 ## Línea base de visión
 
-`camera_task` gestiona la adquisición UVC. La publicación JPEG guarda el último fotograma en PSRAM y señala su disponibilidad. `vision_task` copia ese fotograma a un búfer propio, lo decodifica a escala 1:4, recorta una región inferior central y genera una entrada de luminancia de 96 × 96. La notificación conserva una sola señal pendiente y permite saltar directamente al fotograma más reciente. `traffic_task` ejecuta la máquina de estados con sus entradas físicas y simuladas.
+`camera_task` gestiona la adquisición UVC. La publicación JPEG guarda el último fotograma en PSRAM y señala su disponibilidad. `vision_task` copia ese fotograma a un búfer propio, lo decodifica a escala 1:4, recorta una región inferior central y genera una entrada de luminancia de 96 × 96 con relleno para conservar la relación de aspecto. La notificación conserva una sola señal pendiente y permite saltar directamente al fotograma más reciente. `traffic_task` ejecuta la máquina de estados con sus entradas físicas y simuladas.
 
-`GET /api/vision` expone memoria libre y mayor bloque disponible de RAM interna/PSRAM, tiempos de decodificación y preparación en microsegundos, errores, fotogramas procesados y enviados por MJPEG. El campo `inference_us` queda en `null` hasta integrar un modelo.
+`GET /api/vision` expone memoria libre y mayor bloque disponible de RAM interna/PSRAM, tiempos de copia JPEG, decodificación, preparación del ROI y pipeline completo, con acumulados en microsegundos, errores, fotogramas procesados y enviados por MJPEG. El campo `inference_us` queda en `null` hasta integrar un modelo.
 
 Conéctate a la red de la placa y pausa el video del panel para liberar el visor. La prueba mantiene abierta una sola transmisión y compara su tasa con visión pausada y activa. Al terminar restaura el estado inicial.
 
 ```sh
-python tests/vision_benchmark.py --seconds 10
+python tests/vision_benchmark.py --seconds 60 --repeats 3
 ```
 
-En una prueba de banco con dos ventanas de 8 s y video de 480 × 320, el stream entregó 6,11 FPS con el preprocesamiento pausado y 4,85 FPS con el preprocesamiento activo. Se prepararon 19 fotogramas con una media de 180 ms por fotograma y cero errores de decodificación. Durante la ventana activa había 190 035 bytes libres de RAM interna y 3 787 320 bytes libres de PSRAM. Los búferes se mantienen reservados al pausar para poder reanudar con la misma asignación de memoria.
+En la línea base anterior a retirar la espera fija, con dos ventanas de 8 s y video de 480 × 320, el stream entregó 6,11 FPS con el preprocesamiento pausado y 4,85 FPS con el preprocesamiento activo. Se prepararon 19 fotogramas con una media de 180 ms por fotograma y cero errores de decodificación. Durante la ventana activa había 190 035 bytes libres de RAM interna y 3 787 320 bytes libres de PSRAM. Los búferes se mantienen reservados al pausar para poder reanudar con la misma asignación de memoria.
+
+En el [benchmark optimizado](tests/results/vision_benchmark_60s.json), tres pares de ventanas de 60 s, la visión procesó 792 fotogramas, saltó 265 y registró cero errores de decodificación. El pipeline promedió 162,8 ms por fotograma exitoso. La copia JPEG promedió 1,4 ms, la decodificación 159,1 ms y el ROI 2,3 ms.
+
+La recuperación UVC cierra el stream ante un error de transferencia, 5 s sin el primer JPEG o 3 s de silencio tras recibir imágenes. Si la cámara sigue enumerada, vuelve a abrirla con reintentos espaciados. Si se desconecta, espera la siguiente enumeración.
+
+Para ensayar el watchdog con la cámara conectada, compila temporalmente con `idf.py -D SMART_TRAFFIC_TEST_UVC_STALL=ON build`. Ese firmware descarta los fotogramas durante 4,5 s una vez por arranque. Comprueba el timeout y que el contador vuelva a avanzar. Compila después con `-D SMART_TRAFFIC_TEST_UVC_STALL=OFF` para restaurar el firmware normal.
 
 ## Pruebas de banco
 

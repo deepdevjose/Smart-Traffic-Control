@@ -9,18 +9,23 @@ static esp_err_t send_metrics(httpd_req_t *request)
     const uint32_t internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     const uint32_t psram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     const vision_metrics_t result = vision_metrics();
-    char body[768];
+    char body[1024];
     const int length = snprintf(body, sizeof(body),
         "{\"enabled\":%s,\"error\":\"%s\",\"processed\":%lu,\"skipped\":%lu,"
-        "\"decode_errors\":%lu,\"decode_us\":%lu,\"preprocess_us\":%lu,"
+        "\"decode_errors\":%lu,\"jpeg_copy_us\":%lu,\"decode_us\":%lu,"
+        "\"preprocess_us\":%lu,\"roi_preprocess_us\":%lu,"
+        "\"jpeg_copy_total_us\":%llu,\"decode_total_us\":%llu,\"roi_preprocess_total_us\":%llu,"
         "\"pipeline_total_us\":%llu,\"pipeline_max_us\":%lu,"
         "\"decoded_width\":%u,\"decoded_height\":%u,\"input_width\":%d,\"input_height\":%d,\"mean_luma\":%u,"
         "\"inference_us\":null,\"stream_frames_sent\":%u,"
         "\"internal_free\":%zu,\"internal_largest\":%zu,\"psram_free\":%zu,\"psram_largest\":%zu}",
         vision_is_enabled() ? "true" : "false", esp_err_to_name(result.error),
         (unsigned long)result.processed, (unsigned long)result.skipped,
-        (unsigned long)result.decode_errors, (unsigned long)result.decode_us,
-        (unsigned long)result.preprocess_us, (unsigned long long)result.pipeline_total_us,
+        (unsigned long)result.decode_errors, (unsigned long)result.jpeg_copy_us,
+        (unsigned long)result.decode_us, (unsigned long)result.roi_preprocess_us,
+        (unsigned long)result.roi_preprocess_us, (unsigned long long)result.jpeg_copy_total_us,
+        (unsigned long long)result.decode_total_us, (unsigned long long)result.roi_preprocess_total_us,
+        (unsigned long long)result.pipeline_total_us,
         (unsigned long)result.pipeline_max_us, result.decoded_width, result.decoded_height,
         VISION_INPUT_SIDE, VISION_INPUT_SIDE, result.mean_luma, camera_web_frames_sent(),
         heap_caps_get_free_size(internal), heap_caps_get_largest_free_block(internal),

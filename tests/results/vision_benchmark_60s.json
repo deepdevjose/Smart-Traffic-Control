@@ -1,0 +1,104 @@
+[
+  {
+    "paused": {
+      "elapsed_s": 60.05,
+      "stream_fps": 5.08,
+      "processed_frames": 0,
+      "vision_fps": 0.0,
+      "skipped_frames": 0,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": null,
+      "mean_decode_us": null,
+      "mean_roi_preprocess_us": null,
+      "mean_pipeline_us": null,
+      "internal_free_bytes": 192815,
+      "internal_largest_bytes": 114688,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    },
+    "running": {
+      "elapsed_s": 60.07,
+      "stream_fps": 5.29,
+      "processed_frames": 261,
+      "vision_fps": 4.35,
+      "skipped_frames": 80,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": 1319,
+      "mean_decode_us": 157016,
+      "mean_roi_preprocess_us": 2372,
+      "mean_pipeline_us": 160718,
+      "internal_free_bytes": 189471,
+      "internal_largest_bytes": 110592,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    }
+  },
+  {
+    "running": {
+      "elapsed_s": 60.04,
+      "stream_fps": 5.51,
+      "processed_frames": 263,
+      "vision_fps": 4.38,
+      "skipped_frames": 90,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": 1273,
+      "mean_decode_us": 159949,
+      "mean_roi_preprocess_us": 2218,
+      "mean_pipeline_us": 163451,
+      "internal_free_bytes": 192815,
+      "internal_largest_bytes": 114688,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    },
+    "paused": {
+      "elapsed_s": 60.05,
+      "stream_fps": 4.85,
+      "processed_frames": 0,
+      "vision_fps": 0.0,
+      "skipped_frames": 0,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": null,
+      "mean_decode_us": null,
+      "mean_roi_preprocess_us": null,
+      "mean_pipeline_us": null,
+      "internal_free_bytes": 189695,
+      "internal_largest_bytes": 98304,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    }
+  },
+  {
+    "paused": {
+      "elapsed_s": 60.02,
+      "stream_fps": 5.4,
+      "processed_frames": 0,
+      "vision_fps": 0.0,
+      "skipped_frames": 0,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": null,
+      "mean_decode_us": null,
+      "mean_roi_preprocess_us": null,
+      "mean_pipeline_us": null,
+      "internal_free_bytes": 189415,
+      "internal_largest_bytes": 104448,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    },
+    "running": {
+      "elapsed_s": 60.02,
+      "stream_fps": 5.56,
+      "processed_frames": 268,
+      "vision_fps": 4.46,
+      "skipped_frames": 95,
+      "decode_errors": 0,
+      "mean_jpeg_copy_us": 1559,
+      "mean_decode_us": 160309,
+      "mean_roi_preprocess_us": 2406,
+      "mean_pipeline_us": 164287,
+      "internal_free_bytes": 192815,
+      "internal_largest_bytes": 114688,
+      "psram_free_bytes": 3787320,
+      "psram_largest_bytes": 3735552
+    }
+  }
+]

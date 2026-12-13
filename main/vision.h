@@ -8,8 +8,12 @@ typedef struct {
     uint32_t processed;
     uint32_t skipped;
     uint32_t decode_errors;
+    uint32_t jpeg_copy_us;
     uint32_t decode_us;
-    uint32_t preprocess_us;
+    uint32_t roi_preprocess_us;
+    uint64_t jpeg_copy_total_us;
+    uint64_t decode_total_us;
+    uint64_t roi_preprocess_total_us;
     uint32_t pipeline_max_us;
     uint64_t pipeline_total_us;
     uint16_t decoded_width, decoded_height;
