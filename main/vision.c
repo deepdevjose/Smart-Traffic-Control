@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -12,6 +13,7 @@
 
 enum { DECODE_CAPACITY = 128 * 1024, SCRATCH_SIZE = 8 * 1024 };
 
+static const char *const TAG = "vision";
 static portMUX_TYPE metrics_lock = portMUX_INITIALIZER_UNLOCKED;
 static vision_metrics_t metrics = { .error = ESP_ERR_INVALID_STATE };
 static portMUX_TYPE plate_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -168,7 +170,7 @@ static void vision_task(void *context)
             result.roi_preprocess_total_us += result.roi_preprocess_us;
             plate_reading_t plate = {0};
             const bool found = plate_read(rgb, decoded.width, decoded.height, &plate) ||
-                plate_card_read(rgb, decoded.width, decoded.height, card_workspace, &plate);
+                (card_workspace && plate_card_read(rgb, decoded.width, decoded.height, card_workspace, &plate));
             if (!detail) needs_detail = !found || !plate.text[0];
             if (found) {
                 const plate_reading_t previous_read = observation.reading;
@@ -209,6 +211,9 @@ esp_err_t vision_start(void)
     input = heap_caps_malloc(VISION_INPUT_SIDE * VISION_INPUT_SIDE, psram);
     scratch = heap_caps_malloc(SCRATCH_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     card_workspace = heap_caps_malloc(sizeof(*card_workspace), psram);
+    if (!card_workspace) {
+        ESP_LOGW(TAG, "Plate card recognition unavailable: could not allocate PSRAM workspace");
+    }
     if (jpeg && rgb && input && scratch &&
         xTaskCreate(vision_task, "vision_task", 4096, NULL, 2, &task) == pdPASS) {
         return ESP_OK;

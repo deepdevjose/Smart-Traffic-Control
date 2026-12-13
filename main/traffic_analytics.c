@@ -1,5 +1,6 @@
 #include "analytics_model.h"
 #include "diagnostics.h"
+#include "violation_evidence.h"
 #include "vision.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -46,15 +47,24 @@ static uint64_t now_ms(void)
     return esp_timer_get_time() / 1000;
 }
 
+uint64_t analytics_utc_at(uint64_t uptime_ms)
+{
+    portENTER_CRITICAL(&clock_lock);
+    const uint64_t offset = uptime_ms >= synchronized_at ? utc_offset : 0;
+    portEXIT_CRITICAL(&clock_lock);
+    return offset ? offset + uptime_ms : 0;
+}
+
 void analytics_emit(analytics_event_t event)
 {
     if (!pending) return;
-    portENTER_CRITICAL(&clock_lock);
-    const uint64_t offset = event.uptime_ms >= synchronized_at ? utc_offset : 0;
-    portEXIT_CRITICAL(&clock_lock);
-    event.utc_ms = offset ? offset + event.uptime_ms : 0;
+    event.utc_ms = analytics_utc_at(event.uptime_ms);
     event.mode = boot_mode;
-    if (xQueueSend(pending, &event, 0) != pdTRUE) atomic_fetch_add(&dropped, 1);
+    if (xQueueSend(pending, &event, 0) != pdTRUE) {
+        atomic_fetch_add(&dropped, 1);
+    } else if (event.kind == EVENT_VEHICLE && (event.flags & ANALYTICS_ON_RED) && event.utc_ms) {
+        evidence_request(event.uptime_ms, event.utc_ms, event.red_period);
+    }
 }
 
 bool analytics_sync_clock(uint64_t utc_ms)
@@ -252,6 +262,7 @@ static void logger_task(void *context)
         return;
     }
 
+    evidence_start(DATA_ROOT, session);
     analytics_emit((analytics_event_t){.kind = EVENT_SESSION, .mode = boot_mode, .approach = ANALYTICS_ALL,
         .uptime_ms = now_ms(), .value = MODEL_VERSION});
     uint64_t last_index = now_ms(), last_health = last_index;

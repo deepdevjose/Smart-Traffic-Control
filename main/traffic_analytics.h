@@ -63,6 +63,7 @@ typedef struct {
 void analytics_start(traffic_mode_t mode);
 void analytics_emit(analytics_event_t event);
 bool analytics_sync_clock(uint64_t utc_ms);
+uint64_t analytics_utc_at(uint64_t uptime_ms);
 analytics_status_t analytics_status(void);
 unsigned analytics_read_events(uint32_t first, analytics_event_t *events, unsigned capacity);
 analytics_bin_t analytics_read_bin(uint32_t slot);

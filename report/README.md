@@ -20,3 +20,11 @@ cc -std=c11 -Wall -Wextra -Werror -Imain main/traffic.c report/traffic_replay.c 
 The checked-in replay CSV records that run. The 414-second hardware snapshot is in `bench_snapshot_414s.json`. Additional physical UVC and priority records, six-window vision measurements and decoder results are in `tests/results/`.
 
 The persistence test is recorded in `analytics_validation.json` with the original CSV and the later export. Compare `analytics_pre_restart_export.csv` with `analytics_restart_export.csv` by event identifier and the original field names. The later export also contains newer bench events and the `signal_covered` field. The Analytics screenshot was captured from the ESP32 with **Illustrative** selected.
+
+The local verification on 13 December 2026 passed the traffic FSM scenarios, ultrasonic passage checks, analytics aggregation checks, and template-based plate fixtures. The analytics test was compiled against the generated ESP-IDF headers:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -Ibuild/config -I"$IDF_PATH/components/esp_common/include" \
+  -Imain main/analytics_model.c tests/analytics_model_test.c -o /tmp/stc-analytics-test
+/tmp/stc-analytics-test
+```

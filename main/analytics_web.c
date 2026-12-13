@@ -1,11 +1,13 @@
 #include "analytics_web.h"
 #include "traffic_analytics.h"
+#include "violation_evidence.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_heap_caps.h"
 
 extern const char analytics_js_start[] asm("_binary_analytics_js_start");
 extern const char analytics_js_end[] asm("_binary_analytics_js_end");
@@ -50,13 +52,13 @@ static esp_err_t send_meta(httpd_req_t *request, const analytics_status_t *statu
     snprintf(line, sizeof(line),
         "{\"storage\":\"%s\",\"session\":%" PRIu32 ",\"first_id\":%" PRIu32 ",\"last_id\":%" PRIu32
         ",\"pending\":%" PRIu32 ",\"dropped\":%" PRIu32 ",\"clock_synced\":%s,\"latest_slot\":%" PRIu32
-        ",\"untimed_vehicles\":%" PRIu32 ",\"untimed_crossings\":%" PRIu32
+        ",\"untimed_vehicles\":%" PRIu32 ",\"untimed_crossings\":%" PRIu32 ",\"evidence_revision\":%" PRIu32
         ",\"reliability\":{\"valid_echoes\":%" PRIu64 ",\"missing_echoes\":%" PRIu64
         ",\"frames_received\":%" PRIu64 ",\"frames_processed\":%" PRIu64 ",\"decode_errors\":%" PRIu64
         ",\"camera_errors\":%" PRIu32 ",\"recoveries\":%" PRIu32 "},\"modes\":[",
         esp_err_to_name(status->error), status->session, status->first_id, status->last_id,
         status->pending, status->dropped, status->clock_synced ? "true" : "false", sum->latest_slot,
-        sum->untimed_vehicles, sum->untimed_crossings, sum->valid_echoes, sum->missing_echoes,
+        sum->untimed_vehicles, sum->untimed_crossings, evidence_revision(), sum->valid_echoes, sum->missing_echoes,
         sum->frames_received, sum->frames_processed, sum->decode_errors, sum->camera_errors, sum->recoveries);
     esp_err_t err = httpd_resp_sendstr_chunk(request, line);
     for (unsigned i = 0; i < 2 && err == ESP_OK; i++) {
@@ -105,24 +107,30 @@ static int event_line(char *line, size_t size, const analytics_event_t *event, b
     const char *phase = LABEL(phases, event->phase);
     const bool vehicle = event->kind == EVENT_VEHICLE || event->kind == EVENT_CROSSING;
     const char *covered = vehicle ? (analytics_signal_covered(event) ? "true" : "false") : NULL;
+    const bool photo = event->kind == EVENT_CROSSING &&
+        evidence_available((evidence_key_t){.session = event->session, .event_ms = event->uptime_ms});
+    char photo_url[60] = {0};
+    if (photo) snprintf(photo_url, sizeof(photo_url), "/api/analytics?view=evidence&id=%" PRIu32, event->id);
     char timestamp[24] = "null";
     if (event->utc_ms) snprintf(timestamp, sizeof(timestamp), "%" PRIu64, event->utc_ms);
     else if (csv) timestamp[0] = '\0';
     if (csv) {
         return snprintf(line, size, "%" PRIu32 ",%s,%" PRIu32 ",%s,%" PRIu64 ",%s,%s,%s,%s,%s,%" PRIu32
-            ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%s,false,\r\n",
+            ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%s,%s,%s\r\n",
             event->id, type, event->session, timestamp, event->uptime_ms, approach, source(event->kind), mode,
-            signal, phase, event->red_period, event->value, event->auxiliary, event->demand_ns, event->demand_ew, covered ? covered : "");
+            signal, phase, event->red_period, event->value, event->auxiliary, event->demand_ns,
+            event->demand_ew, covered ? covered : "", photo ? "true" : "false", photo_url);
     }
     return snprintf(line, size,
         "%s{\"event_id\":%" PRIu32 ",\"event_type\":\"%s\",\"session\":%" PRIu32
         ",\"timestamp_utc\":%s,\"uptime_ms\":%" PRIu64 ",\"approach\":\"%s\",\"source\":\"%s\""
         ",\"traffic_mode\":\"%s\",\"signal_state\":\"%s\",\"phase\":\"%s\",\"red_period_id\":%" PRIu32
         ",\"value\":%" PRIu32 ",\"auxiliary\":%" PRIu32 ",\"demand_ns\":%" PRIu32 ",\"demand_ew\":%" PRIu32
-        ",\"signal_covered\":%s,\"evidence_available\":false,\"evidence_ref\":null}",
+        ",\"signal_covered\":%s,\"evidence_available\":%s,\"evidence_ref\":%s%s%s}",
         comma ? "," : "", event->id, type, event->session, timestamp, event->uptime_ms, approach,
         source(event->kind), mode, signal, phase, event->red_period, event->value, event->auxiliary,
-        event->demand_ns, event->demand_ew, covered ? covered : "null");
+        event->demand_ns, event->demand_ew, covered ? covered : "null", photo ? "true" : "false",
+        photo ? "\"" : "", photo ? photo_url : "null", photo ? "\"" : "");
 }
 
 static esp_err_t send_events(httpd_req_t *request, const analytics_status_t *status, bool csv)
@@ -146,7 +154,7 @@ static esp_err_t send_events(httpd_req_t *request, const analytics_status_t *sta
         }
         unsigned used = 0;
         for (unsigned i = 0; i < count && events[i].id <= status->last_id; i++) {
-            if (used > 1400) {
+            if (used > 1200) {
                 err = httpd_resp_send_chunk(request, lines, used);
                 if (err != ESP_OK) break;
                 used = 0;
@@ -163,12 +171,48 @@ static esp_err_t send_events(httpd_req_t *request, const analytics_status_t *sta
     return err == ESP_OK && !csv ? httpd_resp_sendstr_chunk(request, "]") : err;
 }
 
+static esp_err_t send_evidence(httpd_req_t *request, const char *query)
+{
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    char value[12];
+    if (httpd_query_key_value(query, "id", value, sizeof(value)) != ESP_OK ||
+        !value[0] || strspn(value, "0123456789") != strlen(value)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid event identifier");
+    }
+    const uint64_t id = strtoull(value, NULL, 10);
+    analytics_event_t event;
+    if (!id || id > UINT32_MAX || analytics_read_events(id, &event, 1) != 1 || event.kind != EVENT_CROSSING) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable");
+    }
+    const evidence_key_t key = {.session = event.session, .event_ms = event.uptime_ms};
+    if (!evidence_available(key)) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable or expired");
+    }
+    uint8_t *image = heap_caps_malloc(EVIDENCE_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!image) return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Image buffer unavailable");
+    int32_t offset;
+    const size_t size = evidence_read_jpeg(key, image, &offset);
+    esp_err_t err;
+    if (size) {
+        char frame_offset[20];
+        snprintf(frame_offset, sizeof(frame_offset), "%" PRId32, offset);
+        httpd_resp_set_type(request, "image/jpeg");
+        httpd_resp_set_hdr(request, "X-Frame-Offset-Ms", frame_offset);
+        err = httpd_resp_send(request, (const char *)image, size);
+    } else {
+        err = httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Snapshot unavailable or expired");
+    }
+    free(image);
+    return err;
+}
+
 static esp_err_t show_analytics(httpd_req_t *request)
 {
     char query[48], view[12] = {0};
     if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK) {
         httpd_query_key_value(query, "view", view, sizeof(view));
     }
+    if (!strcmp(view, "evidence")) return send_evidence(request, query);
     const bool csv = !strcmp(view, "csv");
     httpd_resp_set_type(request, csv ? "text/csv; charset=utf-8" : "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");

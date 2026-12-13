@@ -9,6 +9,25 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.3.2
+  espressif/esp_new_jpeg:
+    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h4
+    version: 1.0.2
   espressif/usb:
     component_hash: 5bcbf1bde509faef0750bbae5595b38e91cbbbd9aa0e3d308be64f9279b78aa0
     dependencies:
@@ -66,9 +85,10 @@ dependencies:
     version: 1.23.4
 direct_dependencies:
 - espressif/esp_jpeg
+- espressif/esp_new_jpeg
 - espressif/usb_host_uvc
 - idf
 - joltwallet/littlefs
-manifest_hash: 9b585c4215239f9319851710b77c1a62d740f0cb4101a5daf85fbaf603e6d721
+manifest_hash: e72eed16e9d9bf0bd8ae7271d503bebdb0663aa531e7d3f7d1c8c3d15d7b7363
 target: esp32s3
 version: 3.0.0

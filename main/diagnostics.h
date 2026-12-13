@@ -60,6 +60,7 @@ esp_err_t camera_init(void);
 camera_result_t camera_result(void);
 enum { CAMERA_JPEG_CAPACITY = 256 * 1024 };
 size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms);
+size_t camera_copy_red_jpeg(uint8_t *buffer, uint32_t red_period, uint64_t *time_ms);
 typedef struct {
     uint32_t red_period;
     light_t signal;

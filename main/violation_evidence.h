@@ -1,0 +1,38 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    EVIDENCE_TTL_MS = 24 * 60 * 60 * 1000,
+    EVIDENCE_MAX_BYTES = 24 * 1024,
+    EVIDENCE_FRAME_WINDOW_MS = 500,
+};
+
+typedef struct {
+    uint64_t event_ms;
+    uint32_t session;
+} evidence_key_t;
+
+static inline bool evidence_expired(uint64_t now, uint64_t event_utc_ms)
+{
+    return event_utc_ms && now >= event_utc_ms && now - event_utc_ms >= EVIDENCE_TTL_MS;
+}
+
+static inline bool evidence_visible(uint64_t now, uint64_t event_utc_ms)
+{
+    return event_utc_ms && now >= event_utc_ms && !evidence_expired(now, event_utc_ms);
+}
+
+static inline bool evidence_frame_matches(uint64_t frame_ms, uint64_t event_ms)
+{
+    const uint64_t distance = frame_ms >= event_ms ? frame_ms - event_ms : event_ms - frame_ms;
+    return distance <= EVIDENCE_FRAME_WINDOW_MS;
+}
+
+void evidence_start(const char *root, uint32_t session);
+void evidence_request(uint64_t event_ms, uint64_t utc_ms, uint32_t red_period);
+bool evidence_available(evidence_key_t key);
+uint32_t evidence_revision(void);
+size_t evidence_read_jpeg(evidence_key_t key, uint8_t buffer[EVIDENCE_MAX_BYTES], int32_t *frame_offset_ms);

@@ -20,6 +20,7 @@ static SemaphoreHandle_t jpeg_lock;
 static uint8_t *jpeg;
 static size_t jpeg_size;
 static uint32_t jpeg_sequence;
+static uint32_t jpeg_red_period;
 static int64_t jpeg_time_us;
 static atomic_bool disconnected;
 static atomic_int transfer_error;
@@ -77,6 +78,7 @@ static bool frame_received(const uvc_host_frame_t *frame, void *ctx)
         frame->data_len >= 4 && frame->data[0] == 0xff && frame->data[1] == 0xd8 &&
         frame->data[frame->data_len - 2] == 0xff && frame->data[frame->data_len - 1] == 0xd9) {
         const int64_t now = esp_timer_get_time();
+        const uint32_t red_period = north_south_sample().red_period;
         portENTER_CRITICAL(&lock);
         latest.phase = CAMERA_RECEIVING;
         latest.error = ESP_OK;
@@ -94,6 +96,7 @@ static bool frame_received(const uvc_host_frame_t *frame, void *ctx)
             memcpy(jpeg, frame->data, frame->data_len);
             jpeg_size = frame->data_len;
             jpeg_time_us = now;
+            jpeg_red_period = red_period;
             jpeg_sequence++;
             xSemaphoreGive(jpeg_lock);
             vision_frame_available();
@@ -333,14 +336,15 @@ camera_result_t camera_result(void)
     return snapshot;
 }
 
-size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms)
+static size_t copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms, uint32_t red_period)
 {
     if (!jpeg || atomic_load(&disconnected) || atomic_load(&transfer_error) != ESP_OK ||
         xSemaphoreTake(jpeg_lock, 0) != pdTRUE) {
         return 0;
     }
     size_t size = 0;
-    if (jpeg_size && jpeg_sequence != *sequence && esp_timer_get_time() - jpeg_time_us < 1500000) {
+    if (jpeg_size && jpeg_sequence != *sequence && (!red_period || jpeg_red_period == red_period) &&
+        esp_timer_get_time() - jpeg_time_us < 1500000) {
         size = jpeg_size;
         memcpy(buffer, jpeg, size);
         *sequence = jpeg_sequence;
@@ -350,4 +354,15 @@ size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms)
     }
     xSemaphoreGive(jpeg_lock);
     return size;
+}
+
+size_t camera_copy_jpeg(uint8_t *buffer, uint32_t *sequence, uint64_t *time_ms)
+{
+    return copy_jpeg(buffer, sequence, time_ms, 0);
+}
+
+size_t camera_copy_red_jpeg(uint8_t *buffer, uint32_t red_period, uint64_t *time_ms)
+{
+    uint32_t sequence = 0;
+    return red_period ? copy_jpeg(buffer, &sequence, time_ms, red_period) : 0;
 }

@@ -71,7 +71,7 @@ Adaptive signalling, emergency priority and persistent traffic analytics\par
 
 \section*{Abstract}
 \addcontentsline{toc}{section}{Abstract}
-This report presents an ESP32-S3 intersection prototype with ultrasonic presence detection, demand-based signal timing and manually requested emergency priority. One HC-SR04 observes the physical \ns{} approach. Push buttons supply simulated demand, and the TFT and HTTP dashboard show the physical \ns{} and virtual \ew{} signals. An independent UVC service streams MJPEG and displays a template-based plate reading. Possible red-light crossings are classified from the ultrasonic detection and the state of the physical signal. The analytics logger stores UTC-labelled events in LittleFS and provides interval charts and CSV export. In the restart test, all 97 rows from the earlier CSV export retained their recorded fields. The firmware logged a 1.8~s response to priority green in one analytics bench trial. An earlier paired benchmark processed 792 vision frames with zero decode errors and a weighted mean pipeline time of 162.8~ms. The report identifies the build and evidence scope of each test.
+This report presents an ESP32-S3 intersection prototype with ultrasonic presence detection, demand-based signal timing and manually requested emergency priority. One HC-SR04 observes the physical \ns{} approach. Push buttons supply simulated demand, and the TFT and HTTP dashboard show the physical \ns{} and virtual \ew{} signals. An independent UVC service streams MJPEG and displays a template-based plate reading. Possible red-light crossings are classified from the ultrasonic detection and the state of the physical signal. The LittleFS logger assigns UTC after synchronization with the browser. Earlier events retain their session and uptime. The dashboard provides interval charts and CSV export. In the restart test, all 97 rows from the earlier CSV export retained their recorded fields. The firmware logged a 1.8~s response to priority green for a request made during \ew{} yellow. An earlier paired benchmark processed 792 vision frames with zero decode errors and a weighted mean pipeline time of 162.8~ms. The report identifies the build and evidence scope of each test.
 
 \section{System Design Overview}
 \subsection{Background and problem statement}
@@ -90,7 +90,7 @@ R2 & Adjust signal timing & Demand changes the assigned green time within limits
 R3 & Local display & The TFT shows both signals, remaining time and count. The dashboard exposes the same operating state and diagnostics. \\
 R4 & Emergency passage & A manual request is accepted during \ew{} green, clearance is completed and priority \ns{} green is granted. \\
 R5 & Scenario validation & Host tests cover low/high demand and emergency sequences. Prototype tests exercise physical interaction and service recovery. \\
-E1 & Possible violations & Two near echoes in the same \ns{} red period register a possible crossing. The camera displays a separate plate reading. \\
+E1 & Possible violations & Two near echoes in the same \ns{} red period register a possible crossing. A nearby UVC frame can be retained as a snapshot. \\
 E2 & Persistent analytics & Recent counts restore from NVS and detailed events restore from LittleFS. The dashboard exposes UTC-backed intervals and CSV export. \\
 \bottomrule
 \end{tabularx}
@@ -172,26 +172,32 @@ Figure~\ref{fig:wiring} specifies the signal wiring and the level divider. GPIO1
 \begin{figure}[h!]
 \centering
 \begin{tikzpicture}[x=1cm,y=1cm]
-\node[block,text width=29mm,minimum height=51mm] (mcu) at (0,0) {ESP32-S3\\\textbf{DevKitC-1}\\\footnotesize 3.3 V GPIO\\common ground};
-\node[block,text width=23mm] (us) at (-5.9,1.7) {HC-SR04\\5 V + GND};
-\node[block,text width=23mm] (btn) at (-5.9,-.15) {3 buttons\\3.3 V + GND};
+\node[block,text width=29mm,minimum height=57mm] (mcu) at (0,.12) {ESP32-S3\\\textbf{DevKitC-1}\\\footnotesize 3.3 V GPIO\\common ground};
+\node[block,text width=23mm] (us) at (-5.9,2.2) {HC-SR04\\5 V + GND};
+\node[block,text width=23mm,minimum height=17mm] (btn) at (-5.9,-.05) {Button module\\3.3 V + GND};
 \node[block,text width=23mm] (uvc) at (-5.9,-1.85) {UVC camera\\5 V VBUS + GND};
 \node[block,text width=29mm] (lcd) at (5.9,1.7) {SPI TFT\\3.3 V + GND\\BLK to 3.3 V};
 \node[block,text width=29mm] (lamp) at (5.9,-.15) {LED module\\R / Y / G + GND};
 \node[block,text width=29mm] (buzz) at (5.9,-1.85) {Active buzzer\\logic input + GND};
-\draw[flow] (-1.5,2.02) -- node[above,note]{GPIO4 to TRIG} (-4.66,2.02);
-\draw (-4.6,1.48) -- (-4.05,1.48);
+\draw[flow] (-1.5,2.53) -- node[above,note]{GPIO4 to TRIG} (-4.66,2.53);
+\draw (-4.6,1.98) -- (-4.39,1.98);
 \draw[decorate,decoration={zigzag,segment length=3pt,amplitude=1.3pt}]
-  (-4.05,1.48) -- node[above=2pt,note]{\tiny 1 k$\Omega$} (-3.1,1.48);
-\draw[flow] (-3.1,1.48) -- (-1.5,1.48);
-\fill (-2.75,1.48) circle (1.5pt);
-\draw (-2.75,1.48) -- (-2.75,1.26);
+  (-4.39,1.98) -- node[above=2pt,note]{\tiny 1 k$\Omega$} (-3.69,1.98);
+\draw[flow] (-3.69,1.98) -- (-1.5,1.98);
+\fill (-3.51,1.98) circle (1.5pt);
+\draw (-3.51,1.98) -- (-3.51,1.79);
 \draw[decorate,decoration={zigzag,segment length=3pt,amplitude=1.3pt}]
-  (-2.75,1.26) -- node[right=2pt,note]{\tiny 2 k$\Omega$} (-2.75,.65);
-\draw (-2.75,.65) -- (-2.75,.48) node[below,note]{\tiny GND};
-\node[note] at (-4.03,1.12) {\tiny ECHO};
-\node[note] at (-1.95,1.18) {\tiny GPIO5};
-\draw[flow] (btn.east) -- node[above,note]{GPIO6 / 7 / 13} (-1.5,-.15);
+  (-3.51,1.79) -- node[right=2pt,note]{\tiny 2 k$\Omega$} (-3.51,1.36);
+\draw (-3.51,1.36) -- (-3.51,1.23);
+\draw (-3.67,1.23) -- (-3.35,1.23);
+\draw (-3.62,1.17) -- (-3.4,1.17);
+\draw (-3.57,1.11) -- (-3.45,1.11);
+\node[note,anchor=west] at (-3.27,1.22) {\tiny GND};
+\node[note] at (-4.21,1.62) {\tiny ECHO};
+\node[note] at (-1.95,1.67) {\tiny GPIO5};
+\draw[flow] ([yshift=5mm]btn.east) -- node[above=1pt,note]{\scriptsize Emergency (GPIO6)} (-1.5,.45);
+\draw[flow] (btn.east) -- node[above=1pt,note]{\scriptsize N--S (GPIO7)} (-1.5,-.05);
+\draw[flow] ([yshift=-5mm]btn.east) -- node[above=1pt,note]{\scriptsize E--W (GPIO13)} (-1.5,-.55);
 \draw[<->,semithick] (uvc.east) -- node[above,note]{USB D$-$/D$+$} node[below,note]{GPIO19 / 20} (-1.5,-1.85);
 \draw[flow] (1.5,1.7) -- node[above,note]{GPIO8--12} (lcd.west);
 \draw[flow] (1.5,-.15) -- node[above,note]{GPIO15--17} (lamp.west);
@@ -330,7 +336,11 @@ Camera faults are confined to the USB service path. When a session has received 
 \clearpage
 \subsection{Persistent records and traffic analytics}
 \label{sec:analytics-design}
-The sonar task produces a vehicle record after the presence filter confirms an arrival. A possible red-light crossing requires the first and second near echoes to share a nonzero red-period identifier. The logger expands a qualifying arrival into a physical detection and a possible violation with the same uptime and approach. The camera displays a best-effort plate reading beside the live stream. Violation records can be reviewed without a detected plate.
+The sonar task records an arrival after the presence filter confirms it. A possible red-light crossing requires the first and second near echoes to share a nonzero red-period identifier. The logger records the arrival and possible violation with the same uptime and approach. Once the browser synchronizes the clock, a separate task can attach a camera frame from the same red period within 500~ms of detection. The live plate reading remains independent of the event.
+
+The task scales the frame to at most $240\times160$ pixels and recompresses it as a JPEG of at most 24~KiB~\cite{newjpeg}. LittleFS holds up to 48 images and 768~KiB of JPEG data. Photos expire after 24 hours, with the oldest removed sooner if capacity is reached. Clock synchronization after reboot allows the device to serve retained photos and purge expired ones.
+
+In a board check, event 1574 linked a $240\times160$ image of 3,781 bytes captured 46~ms after the first near echo. The CSV provided the same link, and HTTP returned identical image bytes after reboot and clock synchronization. A host test checked the 24-hour expiry boundary.
 
 \begin{table}[h!]
 \centering\small
@@ -353,7 +363,7 @@ The aggregate model keeps up to seven days of 15-minute bins. The view groups th
  \frac{N_{\mathrm{possible\ red\ crossings}}}{N_{\mathrm{physical\ detections\ with\ known\ signal}}}
  \times 100\%.
 \]
-Both counts use the physical \ns{} detection stream in the same interval. A zero denominator leaves the rate unavailable. Simulated button arrivals are reported separately by approach. The controller view distinguishes completed green durations, demand snapshots at phase changes, and the response time of an accepted emergency request. The CSV export contains the retained raw journal, with evidence fields empty for bench crossing records.
+Both counts use the physical \ns{} detection stream in the same interval. A zero denominator leaves the rate unavailable. Simulated button arrivals are reported separately by approach. The controller view distinguishes completed green durations, demand at phase changes, and emergency response time. The CSV lists available snapshot URLs. The archived bench export predates snapshot capture.
 
 The normal boot path mounts the journal without formatting a populated region. During bring-up, the initially proposed region contained older bytes and the mount was rejected. Moving the journal to a verified erased region kept the existing NVS location intact. Successful commits survive a restart. Events still waiting in RAM can be lost on power removal.
 
@@ -544,8 +554,7 @@ Priority green observed & 164 s & Green & Red & 199 & Recorded request-to-grant 
 \end{tabularx}
 \end{table}
 
-The intended sequence includes 2,000 ms yellow plus 1,000 ms all red. The firmware measured the request-to-grant interval as 3,000 ms. Vision's processed count rose from 691 to 705 between the retained snapshots. This evidence places the priority transition during concurrent image work. The separate 9 ms statistic is the maximum deadline lateness tracked by the software at the reported snapshot. It is not a measurement of optical lamp response, electrical propagation or time from the raw electrical button edge.
-
+The request arrived during \ew{} green. The measured delay of 3,000 ms included the full 2,000 ms yellow and 1,000 ms clearance. The 1.8~s trial began partway through yellow (Section~\ref{sec:analytics-tests}). The vision count rose from 691 to 705 between snapshots. The separate 9 ms maximum measures software deadline lateness. Measuring optical response would require a separate observation.
 
 \begin{figure}[h!]
 \centering
@@ -682,7 +691,7 @@ The HC-SR04 detected hand-presented targets during red and green. After the NVS 
 NVS checkpoint & The 272 B payload restored 7 physical detections and 2 possible red-light crossings. Both lists matched their pre-restart entries. \\
 LittleFS journal & All 97 records of the earlier CSV export matched by identifier on the original fields after restart. The archived post-restart export contains 370 event records. \\
 Coverage rule & The later analytics snapshot reports 29 physical detections with known signal state and 12 possible violations. Each of the 12 matches a physical detection by session, approach, source and uptime. \\
-Emergency response & Three request events were recorded while \ns{} was red. One accepted request reached priority green in 1.8 s according to firmware telemetry. The CSV records request and response separately. \\
+Emergency response & The accepted request during \ew{} yellow reached \ns{} priority green in 1.8 s. The CSV shows 800 ms of remaining yellow and 1,000 ms of clearance. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -692,7 +701,7 @@ The totals describe detections during repeated target presentations at one bench
 \begin{figure}[h!]
 \centering
 \includegraphics[width=.96\linewidth,height=.43\textheight,keepaspectratio]{analytics-dashboard.png}
-\caption{Traffic Analytics in Illustrative mode. The example contains 248 detections and 12 possible violations. Live data uses records recovered from the ESP32 journal. The views display volume, possible violations, interval frequency and cumulative frequency.}
+\caption{Traffic Analytics in Illustrative mode. The demonstration dataset contains 248 detections and 12 possible violations. Physical measurements appear under Live data, which reads the ESP32 journal. The views display volume, possible violations, interval frequency and cumulative frequency.}
 \label{fig:analytics-dashboard}
 \end{figure}
 
@@ -734,12 +743,12 @@ USB, Wi-Fi, interrupt activity and shared memory also affect timing. The measure
 \subsection{Experimental achievements}
 The ESP32-S3 prototype counts \ns{} arrivals, adjusts green durations, coordinates a physical and a virtual signal, and grants emergency priority. The high-contrast TFT displays both signals and remaining phase time. In the defined high-demand host trace, adaptive timing completed 60 arrivals and fixed timing completed 52 under identical inputs and queue service assumptions.
 
-The deployed dashboard presents the live camera and separate plate overlay, the possible crossing history, and persistent analytics. The ultrasonic recording path correctly paired all 12 possible red-light records in the archived trial with their physical detections. NVS and LittleFS recovered recorded data after restart. The earlier UVC tests also recovered after deliberate frame starvation and a physical reconnection. The six-window benchmark characterised concurrent preprocessing on the earlier build, which supplies a baseline for a future run with OCR and logging enabled.
+The deployed dashboard presents the live camera and separate plate overlay, the possible crossing history, and persistent analytics. The ultrasonic recording path correctly paired all 12 possible red-light records in the archived trial with their physical detections. NVS and LittleFS recovered recorded data after restart. The earlier UVC tests also recovered after deliberate frame starvation and a physical reconnection. The six-window benchmark characterised concurrent preprocessing on the earlier build, which supplies a baseline for a future run with template matching and logging enabled.
 
 \subsection{Limitations and next experiments}
 The single ultrasonic zone measures occupancy entries at a configured location. Direction, multi-vehicle separation and completed intersection passages require additional sensing or annotated ground truth. A timestamped passage sequence can quantify false and missed counts. A logic analyser on the emergency input and lamp outputs would independently validate the application-level request-to-green measurements.
 
-The analytics report shows observed intervals and separates real and simulated arrivals. The bench run supports verification of aggregation and recovery. Estimating routine peak hours requires repeated observations with stated coverage. A controlled experiment should replay the same arrivals in fixed and adaptive modes while measuring completed passages and waiting times. Camera evidence for crossings and street-scale plate accuracy remain future evaluation topics.
+The analytics report shows observed intervals and separates real and simulated arrivals. The bench run supports verification of aggregation and recovery. Estimating routine peak hours requires repeated observations with stated coverage. A controlled comparison can replay equal demand in both modes and measure completed passages and waiting times. Testing how well snapshots show the detected vehicle and measuring street-scale plate accuracy remain future work.
 
 Flash batching trades write frequency against the interval of records at risk during power removal. A controlled timing test could check whether journal writes affect the maximum GPIO switching delay. If the prototype is extended to multiple junctions, each controller should retain local clearance rules while exchanging time-stamped observations.
 

@@ -204,7 +204,8 @@
       const row = document.createElement('tr');
       for (const value of entry) {
         const cell = document.createElement('td');
-        cell.textContent = value;
+        if (value instanceof Node) cell.append(value);
+        else cell.textContent = value;
         row.append(cell);
       }
       return row;
@@ -220,6 +221,17 @@
     priority_green: 'Priority green', ultrasonic_sample: 'Ultrasonic health sample', camera_sample: 'Camera health sample',
     uvc_error: 'Camera error', uvc_recovery: 'Camera recovered'
   };
+
+  function evidenceLink(event) {
+    if (!event.evidence_available || !Number.isSafeInteger(event.event_id) || event.event_id <= 0) return '—';
+    const link = document.createElement('a');
+    link.href = '/api/analytics?view=evidence&id=' + event.event_id;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'View snapshot';
+    link.setAttribute('aria-label', 'View snapshot for event ' + event.event_id);
+    return link;
+  }
 
   function render(meta, bins, events) {
     set('analytics-chart-source', 'Physical detections from the HC-SR04');
@@ -287,7 +299,7 @@
       names[event.event_type] || event.event_type,
       event.approach === 'north_south' ? 'N–S' : event.approach === 'east_west' ? 'E–W' : '—',
       event.signal_state === 'off' ? '—' : event.signal_state,
-      event.evidence_ref || '—'
+      evidenceLink(event)
     ]));
   }
 
@@ -300,7 +312,12 @@
       if (!cached || meta.last_id !== cached.lastId || meta.session !== cached.session) {
         const bins = await fetchData('bins');
         const events = await fetchData('events');
-        cached = {lastId: meta.last_id, session: meta.session, bins, events};
+        cached = {lastId: meta.last_id, session: meta.session, bins, events,
+          evidenceRevision: meta.evidence_revision, clockSynced: meta.clock_synced};
+      } else if (meta.evidence_revision !== cached.evidenceRevision || meta.clock_synced !== cached.clockSynced) {
+        cached.events = await fetchData('events');
+        cached.evidenceRevision = meta.evidence_revision;
+        cached.clockSynced = meta.clock_synced;
       }
       if (!illustrative) render(meta, cached.bins, cached.events);
     } catch {
