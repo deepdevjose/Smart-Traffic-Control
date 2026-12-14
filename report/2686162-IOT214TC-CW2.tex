@@ -577,14 +577,14 @@ The remaining 9.41\% were missing or invalid. No independently annotated physica
 \caption{Emergency switching record from the tagged-firmware revalidation.}
 \begin{tabularx}{\textwidth}{@{}p{29mm}l l l l Y@{}}
 \toprule Observation & Uptime & N--S & E--W & Camera frames & Detail \\ \midrule
-Request observed & 161 s & Red & Yellow & 181 & Priority active, 1,996 ms phase time remaining, 59 switch events. \\
+First sample after request & 161 s & Red & Yellow & 181 & Priority active, 1,996 ms of yellow remaining, 59 switch events. \\
 Clearance & Between samples & Red & Red & --- & The intermediate 1 s state is specified by the FSM. The retained physical snapshots bracket the transition. \\
 Priority green observed & 164 s & Green & Red & 199 & Recorded request-to-grant delay 3,000 ms, 61 switch events. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The request arrived during \ew{} green. The measured delay of 3,000 ms included the full 2,000 ms yellow and 1,000 ms clearance. The 1.8~s trial began partway through yellow (Section~\ref{sec:analytics-tests}). The vision count rose from 691 to 705 between snapshots. The separate 9 ms maximum measures software deadline lateness. Measuring optical response would require a separate observation.
+The emergency request arrived during \ew{} green and triggered the transition to yellow. The first recorded sample after the request therefore shows \ew{} yellow with 1,996 ms remaining. The measured request-to-green delay of 3,000 ms included the full 2,000 ms yellow and 1,000 ms clearance. The 1.8~s trial began partway through yellow (Section~\ref{sec:analytics-tests}). The vision count rose from 691 to 705 between snapshots. The separate 9 ms maximum measures software deadline lateness. Measuring optical response would require a separate observation.
 
 \begin{figure}[h!]
 \centering
@@ -785,7 +785,7 @@ USB, Wi-Fi, interrupt activity and shared memory also affect timing. The measure
 \subsection{Experimental achievements}
 The ESP32-S3 prototype counts \ns{} arrivals, adjusts green durations, coordinates a physical and a virtual signal, and grants emergency priority. The high-contrast TFT displays both signals and remaining phase time. In the defined high-demand host trace, adaptive timing completed 60 arrivals and fixed timing completed 52 under identical inputs and queue service assumptions.
 
-The deployed dashboard presents the live camera and separate plate overlay, the possible crossing history, and persistent analytics. The ultrasonic recording path correctly paired all 12 possible red-light records in the archived trial with their physical detections. NVS and LittleFS recovered recorded data after restart. The earlier UVC tests also recovered after deliberate frame starvation and a physical reconnection. The six-window benchmark characterised concurrent preprocessing on the earlier build, which supplies a baseline for a future run with template matching and logging enabled.
+The deployed dashboard presents the live camera and separate plate overlay, the possible crossing history, and persistent analytics. The ultrasonic recording path correctly paired all 12 possible red-light records in the archived trial with their physical detections. NVS and LittleFS recovered recorded data after restart. The UVC stream recovered after deliberate frame starvation and physical reconnection. The earlier benchmark characterised the preprocessing baseline. In the later concurrent test, live streaming, plate recognition, analytics and adaptive control ran while the device saved 29 of 31 requested evidence images. The maximum scheduled phase lateness under capture load was 10~ms~\cite{evidencetest}.
 
 \subsection{Limitations and next experiments}
 The single ultrasonic zone measures occupancy entries at a configured location. Direction, multi-vehicle separation and completed intersection passages require additional sensing or annotated ground truth. A timestamped passage sequence can quantify false and missed counts. A logic analyser on the emergency input and lamp outputs would independently validate the application-level request-to-green measurements.
